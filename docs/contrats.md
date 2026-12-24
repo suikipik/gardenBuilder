@@ -40,6 +40,16 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
   - `OUT_OF_PARCEL` : dépassement de la couronne d'une plante située dans la parcelle.
 - Changer une formule, un seuil ou une croissance du catalogue impose d'incrémenter `ENGINE_VERSION` (`backend/app/simulation.py`).
 
+## Scénario (`schema_version` 1.0)
+
+`GET` et `POST /api/projects/{id}/scenarios` ; `PUT …/scenarios/{scenario_id}` modifie ou relance.
+
+- Définition : `name`, `parameters` (le soleil) et `candidate`, une plante ajoutée au jardin. C'est la seule modification possible dans le POC.
+- `reference` et `variant` sont deux simulations complètes, chacune avec son `simulation_id`. Elles partagent la révision du projet, le soleil et le moteur : seule la candidate les distingue.
+- Ni l'inventaire, ni la révision, ni la dernière simulation du projet ne changent. Les simulations d'un scénario ne sont pas renvoyées par `simulations/latest`.
+- Relancer garde `scenario_id` et remplace les deux simulations, calculées sur l'état actuel du jardin.
+- Quand la calibration change, la candidate reste sur le même pixel, comme les plantes de l'inventaire. Les résultats déjà calculés ne changent pas.
+
 ## Limites connues
 
 - Les tailles adultes et les taux de croissance sont des ordres de grandeur, non calés sur des mesures. Sol, eau, climat, taille et concurrence sont ignorés.

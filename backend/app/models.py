@@ -34,6 +34,7 @@ PolygonM = Annotated[
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
+MAX_PLANTS = 1000
 ObjectId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
 
 
@@ -130,7 +131,7 @@ class Plant(BaseModel):
 
 class Inventory(BaseModel):
     schema_version: Literal["1.0"] = "1.0"
-    plants: Annotated[list[Plant], Field(max_length=1000)] = []
+    plants: Annotated[list[Plant], Field(max_length=MAX_PLANTS)] = []
 
     @model_validator(mode="after")
     def _check_ids(self) -> "Inventory":
@@ -227,3 +228,26 @@ class Simulation(SimulationResult):
     parameters: SimulationParameters
     parcel: Parcel
     inventory: Inventory
+
+
+class ScenarioInput(BaseModel):
+    """Une seule modification dans le POC : ajouter une plante candidate."""
+
+    name: Name
+    candidate: Plant
+    parameters: SimulationParameters = SimulationParameters()
+
+
+class Scenario(ScenarioInput):
+    """Définition modifiable, et le résultat de son dernier calcul.
+
+    Les deux simulations partagent la révision du projet, le soleil et le moteur : seule la
+    candidate les distingue.
+    """
+
+    schema_version: Literal["1.0"] = "1.0"
+    scenario_id: str
+    project_id: str
+    created_at: datetime
+    reference: Simulation
+    variant: Simulation

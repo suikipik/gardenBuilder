@@ -130,6 +130,19 @@ export interface Simulation {
   states: HorizonState[];
 }
 
+export interface ScenarioInput {
+  name: string;
+  candidate: Plant;
+  parameters: SimulationParameters;
+}
+
+export interface Scenario extends ScenarioInput {
+  scenario_id: string;
+  /** Même jardin, même soleil : seule la candidate distingue les deux simulations. */
+  reference: Simulation;
+  variant: Simulation;
+}
+
 function errorMessage(detail: unknown, status: number): string {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail) && typeof detail[0]?.msg === "string") {
@@ -177,6 +190,15 @@ export const createSimulation = (id: string, parameters: SimulationParameters) =
 
 export const getLatestSimulation = (id: string, signal?: AbortSignal) =>
   request<Simulation | null>(`/projects/${id}/simulations/latest`, { signal });
+
+export const listScenarios = (id: string, signal?: AbortSignal) =>
+  request<Scenario[]>(`/projects/${id}/scenarios`, { signal });
+
+/** Crée un scénario, ou relance celui de `scenarioId`. */
+export const saveScenario = (id: string, scenario: ScenarioInput, scenarioId?: string) =>
+  scenarioId
+    ? request<Scenario>(`/projects/${id}/scenarios/${scenarioId}`, json("PUT", scenario))
+    : request<Scenario>(`/projects/${id}/scenarios`, json("POST", scenario));
 
 export const listSpecies = (signal?: AbortSignal) => request<Species[]>("/species", { signal });
 

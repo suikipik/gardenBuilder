@@ -2,30 +2,15 @@ import { useEffect, useState } from "react";
 import {
   createSimulation,
   getLatestSimulation,
-  type HorizonState,
   listSpecies,
   type Project,
   type Simulation,
-  type SimulationParameters,
   type Species,
 } from "./api";
 import { describeAlert, formatNumber, horizonLabel, SUNS } from "./labels";
 import { crownBounds, PlanView } from "./PlanView";
-
-const share = (part: number, total: number) =>
-  `${formatNumber(part)}\u00a0m² (${formatNumber((100 * part) / total, 0)}\u00a0%)`;
-
-const usesSun = (simulation: Simulation | null, sun: SimulationParameters) =>
-  simulation?.parameters.sun_azimuth_deg === sun.sun_azimuth_deg &&
-  simulation.parameters.sun_elevation_deg === sun.sun_elevation_deg;
-
-const METRICS: [string, (metrics: HorizonState["metrics"]) => string][] = [
-  ["Surface couverte", (m) => share(m.covered_area_m2, m.parcel_area_m2)],
-  ["Ombre indicative", (m) => share(m.shaded_area_m2, m.parcel_area_m2)],
-  ["Hauteur moyenne", (m) => `${formatNumber(m.mean_height_m)} m`],
-  ["Hauteur maximale", (m) => `${formatNumber(m.max_height_m)} m`],
-  ["Couronnes qui se recouvrent (paires)", (m) => String(m.conflict_count)],
-];
+import { HorizonPicker, SunSelect } from "./simulationControls";
+import { formatMetric, METRICS, plantNamer, plantsAt, sunIndex, usesSun } from "./simulationData";
 
 /** Lecture seule : montre l'état calculé par l'API, avec les entrées utilisées à ce moment-là. */
 export function SimulationView({ project }: { project: Project }) {
@@ -43,7 +28,7 @@ export function SimulationView({ project }: { project: Project }) {
       .then(([species, latest]) => {
         setCatalog(species);
         setSimulation(latest);
-        setSun(Math.max(0, SUNS.findIndex((option) => usesSun(latest, option))));
+        setSun(sunIndex(latest?.parameters));
         setBusy(false);
       })
       .catch((cause: Error) => {
@@ -83,20 +68,7 @@ export function SimulationView({ project }: { project: Project }) {
         </p>
       )}
       <div className="toolbar">
-        <label>
-          Soleil
-          <select
-            value={sun}
-            disabled={busy || !hasPlants}
-            onChange={(event) => setSun(Number(event.target.value))}
-          >
-            {SUNS.map(({ label }, index) => (
-              <option key={label} value={index}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SunSelect value={sun} disabled={busy || !hasPlants} onChange={setSun} />
         <button type="button" className="primary" disabled={busy || !hasPlants} onClick={run}>
           Lancer la simulation
         </button>
@@ -106,7 +78,7 @@ export function SimulationView({ project }: { project: Project }) {
             : outdated
               ? "Le jardin a changé depuis ce calcul : relancez la simulation."
               : simulation &&
-                (usesSun(simulation, SUNS[sun]!)
+                (usesSun(simulation.parameters, SUNS[sun]!)
                   ? "Simulation à jour"
                   : "Soleil modifié : relancez la simulation.")}
         </span>
@@ -145,38 +117,18 @@ function Results({
 }: ResultsProps) {
   const { states, parcel, inventory, parameters } = simulation;
   const state = states.find(({ horizon_years }) => horizon_years === horizon) ?? states[0]!;
-  const plantsAt = ({ plants }: HorizonState) =>
-    inventory.plants.map((plant, index) => ({
-      ...plant,
-      ...plants[index]!,
-      kind: catalog.find(({ id }) => id === plant.species_id)?.kind ?? ("tree" as const),
-    }));
-  const plants = plantsAt(state);
-  const nameOf = (id: string) => {
-    const index = inventory.plants.findIndex((plant) => plant.id === id);
-    return `${index + 1}. ${inventory.plants[index]?.name}`;
-  };
+  const plants = plantsAt(simulation, state, catalog);
+  const nameOf = plantNamer(simulation);
   const current = (years: number) => (years === state.horizon_years ? "current" : undefined);
 
   return (
     <>
-      <div className="toolbar" role="group" aria-label="Horizon">
-        {states.map(({ horizon_years: years }) => (
-          <button
-            key={years}
-            type="button"
-            aria-pressed={years === state.horizon_years}
-            onClick={() => onHorizon(years)}
-          >
-            {horizonLabel(years)}
-          </button>
-        ))}
-      </div>
+      <HorizonPicker states={states} value={state.horizon_years} onChange={onHorizon} />
       <div className="settings">
         <PlanView
           parcel={parcel}
           plants={plants}
-          frame={states.flatMap(plantsAt).flatMap(crownBounds)}
+          frame={states.flatMap((each) => plantsAt(simulation, each, catalog)).flatMap(crownBounds)}
           highlightedIds={[highlightedId]}
           focusParcel
           onHover={onHighlight}
@@ -196,12 +148,12 @@ function Results({
                 </tr>
               </thead>
               <tbody>
-                {METRICS.map(([label, format]) => (
-                  <tr key={label}>
-                    <th scope="row">{label}</th>
+                {METRICS.map((metric) => (
+                  <tr key={metric.label}>
+                    <th scope="row">{metric.label}</th>
                     {states.map(({ horizon_years: years, metrics }) => (
                       <td key={years} className={current(years)}>
-                        {format(metrics)}
+                        {formatMetric(metric, metrics)}
                       </td>
                     ))}
                   </tr>
