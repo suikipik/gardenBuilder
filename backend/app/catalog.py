@@ -30,12 +30,15 @@ CATALOG = [
     _species("betula-pendula", "Bouleau verruqueux", "Betula pendula", "tree", 8, 4),
     _species("alnus-glutinosa", "Aulne glutineux", "Alnus glutinosa", "tree", 8, 4),
     _species("salix-alba", "Saule blanc", "Salix alba", "tree", 9, 6),
+    _species("conifer-unknown", "Conifère à identifier", None, "tree", 15, 5),
     _species("tree-unknown", "Arbre à identifier", None, "tree", 6, 4),
     _species("cytisus-scoparius", "Genêt à balais", "Cytisus scoparius", "shrub", 1.8, 1.5),
     _species("corylus-avellana", "Noisetier", "Corylus avellana", "shrub", 3, 3),
+    _species("salix-cinerea", "Saule cendré", "Salix cinerea", "shrub", 3, 3),
     _species("shrub-unknown", "Arbuste à identifier", None, "shrub", 1.5, 1.5),
     _species("juncus-effusus", "Jonc diffus", "Juncus effusus", "groundcover", 0.8, 3),
     _species("rubus-fruticosus", "Ronce", "Rubus fruticosus", "groundcover", 1.2, 4),
+    _species("pteridium-aquilinum", "Fougère aigle", "Pteridium aquilinum", "groundcover", 1.2, 4),
     _species("groundcover-unknown", "Couvert à identifier", None, "groundcover", 0.4, 3),
 ]
 
