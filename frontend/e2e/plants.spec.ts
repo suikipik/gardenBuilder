@@ -18,10 +18,10 @@ test("mare, ruisseau et boisement s'ajoutent au plan", async ({ page }) => {
   await page.reload();
 
   const legend = page.locator(".legend li").filter({ visible: true });
-  await expect(legend.filter({ hasText: /^Mare : (3,9|4,0|4,1) m²$/ })).toBeVisible();
-  await expect(legend.filter({ hasText: /^Ruisseau : (3,9|4,0|4,1) m de long$/ })).toBeVisible();
-  await expect(legend.filter({ hasText: /^Boisement : / })).toBeVisible();
-  await page.getByRole("button", { name: "Ruisseau 1", exact: true }).click();
+  await expect(legend.filter({ hasText: /^A\. Mare : (3,9|4,0|4,1) m²$/ })).toBeVisible();
+  await expect(legend.filter({ hasText: /^C\. Ruisseau : (3,9|4,0|4,1) m de long$/ })).toBeVisible();
+  await expect(legend.filter({ hasText: /^B\. Boisement : / })).toBeVisible();
+  await page.getByRole("button", { name: "C. Ruisseau", exact: true }).click();
   await expect(page.getByLabel("Largeur du ruisseau (m)")).toHaveValue("0.8");
 });
 
@@ -76,7 +76,17 @@ test("trois plantes sont placées, modifiées et retrouvées", async ({ page }) 
   await page.reload();
   await expect(page.getByRole("heading", { name: "Inventaire (3)" })).toBeVisible();
   await expect(page.locator(".plan .crown").filter({ visible: true })).toHaveCount(3);
-  await page.getByRole("button", { name: "Bouleau de la mare" }).click();
+  // Même numéro dans la liste, sur la photo et sur le plan ; cliquer le plan sélectionne.
+  const row = page.locator(".inventory li").filter({ hasText: "Bouleau de la mare" });
+  await expect(row.locator(".badge")).toHaveText("1");
+  await expect(page.locator(".handle .map-label").filter({ visible: true })).toHaveText(["1", "2", "3"]);
+  const onPlan = page.locator(".plan .plant").filter({ visible: true });
+  await expect(onPlan.locator(".map-label")).toHaveText(["1", "2", "3"]);
+  await row.hover();
+  await expect(onPlan.first().locator(".crown")).toHaveClass(/selected/);
+  await expect(onPlan.nth(1).locator(".crown")).not.toHaveClass(/selected/);
+  await onPlan.first().locator(".crown").click();
+  await expect(page.getByRole("heading", { name: "Plante n° 1" })).toBeVisible();
   await expect(page.getByLabel("Hauteur (m)")).toHaveValue("7.5");
   await page.screenshot({ path: test.info().outputPath("plants.png"), fullPage: true });
 });

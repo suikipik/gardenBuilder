@@ -44,7 +44,7 @@ test("une photo devient un plan métrique, retrouvé après rechargement", async
   await expect(page.getByRole("img", { name: "Plan 2D de la parcelle" })).toBeVisible();
   await expect(page.locator("figcaption").filter({ visible: true })).toHaveText(caption!);
   await expect(page.getByLabel("Nord (°)")).toHaveValue("30");
-  await expect(page.getByText(/^Pelouse : 1[12],\d m²$/).filter({ visible: true })).toBeVisible();
+  await expect(page.getByText(/^A\. Pelouse : 1[12],\d m²$/).filter({ visible: true })).toBeVisible();
   const loaded = await page
     .getByAltText("Photo du jardin")
     .filter({ visible: true })

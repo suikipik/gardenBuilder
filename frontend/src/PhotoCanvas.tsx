@@ -8,6 +8,14 @@ export interface Handle {
   id: string;
   point: Point;
   selected?: boolean;
+  /** Repère affiché au-dessus de la croix. */
+  label?: string;
+}
+
+export interface Label {
+  id: string;
+  point: Point;
+  text: string;
 }
 
 interface Props {
@@ -15,6 +23,7 @@ interface Props {
   src: string;
   cursor?: "crosshair" | "default";
   handles: Handle[];
+  labels?: Label[];
   onAdd: (point: Point) => void;
   onMove: (id: string, point: Point) => void;
   onSelect?: (id: string) => void;
@@ -38,6 +47,7 @@ export function PhotoCanvas({
   src,
   cursor = "crosshair",
   handles,
+  labels = [],
   onAdd,
   onMove,
   onSelect,
@@ -201,7 +211,7 @@ export function PhotoCanvas({
             }}
           >
             {children}
-            {handles.map(({ id, point: [x, y], selected }) => (
+            {handles.map(({ id, point: [x, y], selected, label }) => (
               <g
                 key={id}
                 className={selected ? "handle selected" : "handle"}
@@ -216,7 +226,24 @@ export function PhotoCanvas({
               >
                 <path className="outline" d={TARGET} />
                 <path d={TARGET} />
+                {label && (
+                  <text className="map-label" y={-1.4} fontSize={1.7} textAnchor="middle">
+                    {label}
+                  </text>
+                )}
               </g>
+            ))}
+            {labels.map(({ id, point: [x, y], text }) => (
+              <text
+                key={id}
+                className="map-label"
+                x={x}
+                y={y}
+                fontSize={radius * 2}
+                textAnchor="middle"
+              >
+                {text}
+              </text>
             ))}
           </svg>
         </div>

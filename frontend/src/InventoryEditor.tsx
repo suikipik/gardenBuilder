@@ -62,6 +62,7 @@ export function InventoryEditor({ project, onSaved }: Props) {
   const [speciesId, setSpeciesId] = useState("");
   const [placing, setPlacing] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
+  const [hoveredId, setHoveredId] = useState<string>();
   const saveState = useSave(onSaved);
 
   useEffect(() => {
@@ -82,6 +83,7 @@ export function InventoryEditor({ project, onSaved }: Props) {
   const scale = metersPerPixel(calibration);
   const kindOf = (id: string): PlantKind =>
     catalog.find((species) => species.id === id)?.kind ?? "tree";
+  const isHighlighted = (id: string) => id === selectedId || id === hoveredId;
   const selected = plants.find((plant) => plant.id === selectedId);
   const issue = plants.map(problem).find(Boolean) ?? "";
 
@@ -181,10 +183,11 @@ export function InventoryEditor({ project, onSaved }: Props) {
             photo={photo}
             src={photoUrl(project.id, photo)}
             cursor={placing ? "crosshair" : "default"}
-            handles={plants.map((plant) => ({
+            handles={plants.map((plant, index) => ({
               id: plant.id,
               point: plant.point,
-              selected: plant.id === selectedId,
+              selected: isHighlighted(plant.id),
+              label: String(index + 1),
             }))}
             onAdd={clickPhoto}
             onSelect={setSelectedId}
@@ -210,7 +213,7 @@ export function InventoryEditor({ project, onSaved }: Props) {
             {plants.map((plant) => (
               <circle
                 key={plant.id}
-                className={`crown ${kindOf(plant.speciesId)}${plant.id === selectedId ? " selected" : ""}`}
+                className={`crown ${kindOf(plant.speciesId)}${isHighlighted(plant.id) ? " selected" : ""}`}
                 cx={plant.point[0]}
                 cy={plant.point[1]}
                 r={Math.max(0, Number(plant.crown)) / 2 / scale}
@@ -222,6 +225,7 @@ export function InventoryEditor({ project, onSaved }: Props) {
           <div>
             {selected && (
               <div className="card" role="group" aria-label="Fiche de la plante">
+                <h3>Plante n° {plants.indexOf(selected) + 1}</h3>
                 <label>
                   Nom
                   <input
@@ -284,8 +288,14 @@ export function InventoryEditor({ project, onSaved }: Props) {
             <h3>Inventaire ({plants.length})</h3>
             {plants.length === 0 && <p>Aucune plante placée pour l'instant.</p>}
             <ul className="inventory">
-              {plants.map((plant) => (
-                <li key={plant.id}>
+              {plants.map((plant, index) => (
+                <li
+                  key={plant.id}
+                  className={isHighlighted(plant.id) ? "highlighted" : undefined}
+                  onPointerEnter={() => setHoveredId(plant.id)}
+                  onPointerLeave={() => setHoveredId(undefined)}
+                >
+                  <span className={`badge ${kindOf(plant.speciesId)}`}>{index + 1}</span>
                   <button
                     type="button"
                     aria-pressed={plant.id === selectedId}
@@ -311,7 +321,10 @@ export function InventoryEditor({ project, onSaved }: Props) {
                   ...plant,
                   kind: kindOf(plant.species_id),
                 }))}
-                selectedId={selectedId}
+                highlightedIds={[selectedId, hoveredId]}
+                focusParcel
+                onSelect={setSelectedId}
+                onHover={setHoveredId}
               />
             )}
             <SaveBar

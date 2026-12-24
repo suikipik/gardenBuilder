@@ -3,6 +3,7 @@ import { type PlanInput, type Project, photoUrl, savePlan, type ZoneType } from 
 import {
   bottomLeft,
   type Calibration,
+  centroid,
   distance as pixelDistance,
   metersPerPixel,
   type Point,
@@ -10,7 +11,7 @@ import {
   toPixels,
 } from "./geometry";
 import { Drawing, type Shape } from "./Drawing";
-import { formatNumber, ZONE_LABELS, ZONE_TYPES } from "./labels";
+import { formatNumber, letter, ZONE_LABELS, ZONE_TYPES } from "./labels";
 import { PhotoCanvas } from "./PhotoCanvas";
 import { PlanView } from "./PlanView";
 import { SaveBar } from "./SaveBar";
@@ -180,9 +181,17 @@ export function PlanEditor({ project, onSaved }: Props) {
   const activeZone = draft.zones.find((zone) => zone.id === tool);
   const activeStream = draft.streams.find((stream) => stream.id === tool);
   const objects = [
-    ...draft.zones.map(({ id, type }, i) => ({ id, label: `${ZONE_LABELS[type]} ${i + 1}` })),
-    ...draft.streams.map(({ id }, i) => ({ id, label: `Ruisseau ${i + 1}` })),
-  ];
+    ...draft.zones.map(({ id, type, points }) => ({
+      id,
+      name: ZONE_LABELS[type],
+      anchor: points.length > 2 ? centroid(points) : points[0],
+    })),
+    ...draft.streams.map(({ id, points }) => ({
+      id,
+      name: "Ruisseau",
+      anchor: points[Math.floor(points.length / 2)],
+    })),
+  ].map((object, index) => ({ ...object, letter: letter(index) }));
   const shapes: Shape[] = [
     { id: "boundary", className: "boundary", points: draft.boundary, closed: true },
     ...draft.zones.map(({ id, type, points }) => ({
@@ -223,10 +232,14 @@ export function PlanEditor({ project, onSaved }: Props) {
             {toolButton("boundary", "Contour")}
             {toolButton("scale", "Échelle")}
             {toolButton("measure", "Mesurer")}
-            {objects.map(({ id, label }) => (
+            {objects.map(({ id, letter, name }) => (
               <span key={id} className="tool">
-                {toolButton(id, label)}
-                <button type="button" aria-label={`Supprimer ${label}`} onClick={() => remove(id)}>
+                {toolButton(id, `${letter}. ${name}`)}
+                <button
+                  type="button"
+                  aria-label={`Supprimer ${letter}. ${name}`}
+                  onClick={() => remove(id)}
+                >
                   ×
                 </button>
               </span>
@@ -290,6 +303,9 @@ export function PlanEditor({ project, onSaved }: Props) {
             src={photoUrl(project.id, photo)}
             handles={(shapes.find((shape) => shape.id === tool)?.points ?? []).map(
               (point, index) => ({ id: String(index), point }),
+            )}
+            labels={objects.flatMap(({ id, letter, anchor }) =>
+              anchor ? [{ id, point: anchor, text: letter }] : [],
             )}
             onAdd={(point) => editPoints((points) => [...points, point])}
             onMove={(id, point) =>
