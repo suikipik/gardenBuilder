@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { type PlanInput, type Project, photoUrl, savePlan, type ZoneType } from "./api";
-import { bottomLeft, type Calibration, type Point, toMeters, toPixels } from "./geometry";
+import {
+  bottomLeft,
+  type Calibration,
+  distance as pixelDistance,
+  metersPerPixel,
+  type Point,
+  toMeters,
+  toPixels,
+} from "./geometry";
 import { PhotoCanvas, type Shape } from "./PhotoCanvas";
 import { PlanView, ZONE_LABELS } from "./PlanView";
 
@@ -62,6 +70,22 @@ function toPlan(draft: Draft, savedOrigin?: Point): PlanInput | string {
   };
 }
 
+/** Longueur réelle entre les deux points de mesure, ou la prochaine action à faire. */
+function describeMeasure([from, to]: Point[], draft: Draft): string {
+  const [a, b] = draft.scale;
+  const distance = Number(draft.distance);
+  if (!a || !b || pixelDistance(a, b) === 0 || !(distance > 0)) {
+    return "Fixez d'abord l'échelle pour pouvoir mesurer.";
+  }
+  if (!from || !to) return "Cliquez deux points sur la photo pour mesurer leur distance.";
+  const scale = metersPerPixel({ point_a_px: a, point_b_px: b, distance_m: distance });
+  const meters = (pixelDistance(from, to) * scale).toLocaleString("fr-FR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `Distance mesurée : ${meters} m`;
+}
+
 interface Props {
   project: Project;
   onSaved: (project: Project) => void;
@@ -70,6 +94,8 @@ interface Props {
 export function PlanEditor({ project, onSaved }: Props) {
   const [draft, setDraft] = useState(() => toDraft(project.plan));
   const [tool, setTool] = useState("boundary");
+  /** Points de l'outil de mesure : une aide à la lecture, jamais enregistrée. */
+  const [measure, setMeasure] = useState<Point[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -85,6 +111,14 @@ export function PlanEditor({ project, onSaved }: Props) {
   }
 
   function editPoints(change: (points: Point[]) => Point[]) {
+    if (tool === "measure") {
+      // Un troisième clic commence une nouvelle mesure.
+      setMeasure((current) => {
+        const next = change(current);
+        return next.length > 2 ? next.slice(2) : next;
+      });
+      return;
+    }
     edit((current) => {
       if (tool === "boundary") return { ...current, boundary: change(current.boundary) };
       if (tool === "scale") return { ...current, scale: change(current.scale).slice(0, 2) };
@@ -131,6 +165,7 @@ export function PlanEditor({ project, onSaved }: Props) {
       closed: true,
     })),
     { id: "scale", className: "scale", points: draft.scale, closed: false },
+    { id: "measure", className: "measure", points: measure, closed: false },
   ];
 
   const toolButton = (id: string, label: string) => (
@@ -144,7 +179,8 @@ export function PlanEditor({ project, onSaved }: Props) {
       <h2>Plan 2D</h2>
       <p className="hint">
         Choisissez un outil, puis cliquez sur la photo pour placer des points. Glissez un point pour
-        l'ajuster. Les mesures supposent une photo prise du dessus : une vue oblique les fausse.
+        l'ajuster. Pour viser juste, zoomez (boutons, pincement ou Ctrl/Cmd + molette), puis glissez
+        la photo pour la déplacer. Les mesures supposent une photo prise du dessus : une vue oblique les fausse.
       </p>
       {/* Verrouillé pendant l'enregistrement pour ne perdre aucune modification. */}
       <fieldset className="editor" disabled={saving}>
@@ -152,6 +188,7 @@ export function PlanEditor({ project, onSaved }: Props) {
           <div className="toolbar" role="group" aria-label="Outils">
             {toolButton("boundary", "Contour")}
             {toolButton("scale", "Échelle")}
+            {toolButton("measure", "Mesurer")}
             {draft.zones.map((zone, index) => (
               <span key={zone.id} className="tool">
                 {toolButton(zone.id, `${ZONE_LABELS[zone.type]} ${index + 1}`)}
@@ -165,6 +202,13 @@ export function PlanEditor({ project, onSaved }: Props) {
               </span>
             ))}
           </div>
+          <div className="toolbar" role="group" aria-label="Ajouter une zone">
+            {(Object.keys(ZONE_LABELS) as ZoneType[]).map((type) => (
+              <button key={type} type="button" onClick={() => addZone(type)}>
+                + {ZONE_LABELS[type]}
+              </button>
+            ))}
+          </div>
           <PhotoCanvas
             photo={photo}
             src={photoUrl(project.id, photo)}
@@ -175,6 +219,9 @@ export function PlanEditor({ project, onSaved }: Props) {
               editPoints((points) => points.map((old, i) => (i === index ? point : old)))
             }
           />
+          {tool === "measure" && (
+            <output className="measure-result">{describeMeasure(measure, draft)}</output>
+          )}
           <div className="toolbar">
             <button type="button" onClick={() => editPoints((points) => points.slice(0, -1))}>
               Retirer le dernier point
@@ -184,63 +231,60 @@ export function PlanEditor({ project, onSaved }: Props) {
             </button>
           </div>
         </div>
-        <div>
-          <div className="fields">
-            <label>
-              Distance de l'échelle (m)
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={draft.distance}
-                onChange={(event) => {
-                  const distance = event.target.value;
-                  edit((current) => ({ ...current, distance }));
-                }}
-              />
-            </label>
-            <label>
-              Nord (°)
-              <input
-                type="number"
-                min="0"
-                max="359"
-                step="any"
-                value={draft.north}
-                onChange={(event) => {
-                  const north = event.target.value;
-                  edit((current) => ({ ...current, north }));
-                }}
-              />
-              <small>0 = haut de la photo, 90 = droite</small>
-            </label>
+        <div className="settings">
+          <div>
+            <div className="fields">
+              <label>
+                Distance de l'échelle (m)
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={draft.distance}
+                  onChange={(event) => {
+                    const distance = event.target.value;
+                    edit((current) => ({ ...current, distance }));
+                  }}
+                />
+              </label>
+              <label>
+                Nord (°)
+                <input
+                  type="number"
+                  min="0"
+                  max="359"
+                  step="any"
+                  value={draft.north}
+                  onChange={(event) => {
+                    const north = event.target.value;
+                    edit((current) => ({ ...current, north }));
+                  }}
+                />
+                <small>0 = haut de la photo, 90 = droite</small>
+              </label>
+            </div>
           </div>
-          <div className="toolbar" role="group" aria-label="Ajouter une zone">
-            {(Object.keys(ZONE_LABELS) as ZoneType[]).map((type) => (
-              <button key={type} type="button" onClick={() => addZone(type)}>
-                + {ZONE_LABELS[type]}
+          <div>
+            {ready ? <PlanView parcel={plan.parcel} /> : <p className="next-step">{plan}</p>}
+            <div className="toolbar">
+              <button
+                type="button"
+                className="primary"
+                disabled={!ready || !dirty || saving}
+                onClick={save}
+              >
+                Enregistrer le plan
               </button>
-            ))}
+              <span role="status">
+                {saving
+                  ? "Enregistrement…"
+                  : dirty
+                    ? "Modifications non enregistrées"
+                    : project.plan && "Plan enregistré"}
+              </span>
+            </div>
+            {error && <p role="alert">{error}</p>}
           </div>
-          {ready ? <PlanView parcel={plan.parcel} /> : <p className="next-step">{plan}</p>}
-          <div className="toolbar">
-            <button
-              type="button"
-              className="primary"
-              disabled={!ready || !dirty || saving}
-              onClick={save}
-            >
-              Enregistrer le plan
-            </button>
-            <span role="status">
-              {saving
-                ? "Enregistrement…"
-                : dirty
-                  ? "Modifications non enregistrées"
-                  : project.plan && "Plan enregistré"}
-            </span>
-          </div>
-          {error && <p role="alert">{error}</p>}
         </div>
       </fieldset>
     </section>

@@ -2,7 +2,7 @@
 
 Simulateur évolutif de jardin : une photo devient un plan, le plan un jardin inventorié, le jardin évolue dans une simulation simplifiée, une variante est comparée, puis un état est rendu en 3D.
 
-> **État : jalon 1 sur 6.** On peut créer un jardin, importer une photo, tracer la parcelle et ses zones, fixer l'échelle et le nord, puis retrouver le plan 2D. La suite du parcours n'est pas encore implémentée.
+> **État : jalon 1 sur 6.** On peut créer un jardin, importer une photo, tracer la parcelle et ses zones, fixer l'échelle et le nord, mesurer une distance, puis retrouver le plan 2D. La suite du parcours n'est pas encore implémentée.
 
 La [spécification du POC](docs/specification.md) fait référence ; les [contrats de données](docs/contrats.md) décrivent les échanges entre couches. La stratégie est *Vertical Slice First* : relier d'abord toutes les étapes simplement, puis les enrichir.
 

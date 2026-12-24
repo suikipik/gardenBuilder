@@ -1,4 +1,4 @@
-import { type PointerEvent, useRef } from "react";
+import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Photo } from "./api";
 import type { Point } from "./geometry";
 
@@ -18,11 +18,62 @@ interface Props {
   onMove: (index: number, point: Point) => void;
 }
 
-/** Photo sur laquelle on trace : un clic ajoute un point, un glisser déplace un point actif. */
+const MAX_ZOOM = 16;
+const ZOOM_STEP = 1.5;
+/** Déplacement (px écran) à partir duquel un clic devient un glisser de la photo. */
+const PAN_THRESHOLD = 4;
+
+/**
+ * Photo sur laquelle on trace : un clic ajoute un point, glisser un point actif le déplace,
+ * glisser ailleurs déplace la photo.
+ */
 export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Props) {
+  const viewport = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
+  const [zoom, setZoom] = useState(1);
+  /** Point de la photo (fraction) à garder sous un point de la vue (px) après un zoom. */
+  const anchor = useRef<{ fraction: Point; view: Point } | null>(null);
+  const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  const panned = useRef(false);
+
   const active = shapes.find((shape) => shape.id === activeId);
-  const radius = Math.max(photo.width_px, photo.height_px) / 90;
+  const ratio = photo.width_px / photo.height_px;
+  // Taille constante à l'écran quel que soit le zoom.
+  const radius = Math.max(photo.width_px, photo.height_px) / 180 / zoom;
+
+  function zoomBy(factor: number, clientX?: number, clientY?: number) {
+    const view = viewport.current!.getBoundingClientRect();
+    const content = svg.current!.getBoundingClientRect();
+    const x = clientX ?? view.left + view.width / 2;
+    const y = clientY ?? view.top + view.height / 2;
+    anchor.current = {
+      fraction: [(x - content.left) / content.width, (y - content.top) / content.height],
+      view: [x - view.left, y - view.top],
+    };
+    setZoom((current) => Math.min(MAX_ZOOM, Math.max(1, current * factor)));
+  }
+
+  useLayoutEffect(() => {
+    if (!anchor.current) return;
+    const { fraction, view } = anchor.current;
+    const content = svg.current!.getBoundingClientRect();
+    viewport.current!.scrollLeft = fraction[0] * content.width - view[0];
+    viewport.current!.scrollTop = fraction[1] * content.height - view[1];
+    anchor.current = null;
+  }, [zoom]);
+
+  // Pincement du pavé tactile, ou Ctrl/Cmd + molette. React attache `wheel` en mode passif,
+  // ce qui empêcherait de bloquer le zoom de la page.
+  useEffect(() => {
+    const element = viewport.current!;
+    function onWheel(event: WheelEvent) {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      zoomBy(Math.exp(-event.deltaY / 200), event.clientX, event.clientY);
+    }
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, []);
 
   function toPhoto(clientX: number, clientY: number): Point {
     const box = svg.current!.getBoundingClientRect();
@@ -33,39 +84,114 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
     ];
   }
 
-  function drag(event: PointerEvent<SVGCircleElement>, index: number) {
+  function startPan(event: PointerEvent<SVGSVGElement>) {
+    panned.current = false;
+    // Au doigt, le défilement natif du navigateur suffit.
+    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    const { scrollLeft: left, scrollTop: top } = viewport.current!;
+    pan.current = { x: event.clientX, y: event.clientY, left, top };
+  }
+
+  function movePan(event: PointerEvent<SVGSVGElement>) {
+    if (!pan.current) return;
+    const dx = event.clientX - pan.current.x;
+    const dy = event.clientY - pan.current.y;
+    if (!panned.current && Math.hypot(dx, dy) < PAN_THRESHOLD) return;
+    if (!panned.current) event.currentTarget.setPointerCapture(event.pointerId);
+    panned.current = true;
+    viewport.current!.scrollLeft = pan.current.left - dx;
+    viewport.current!.scrollTop = pan.current.top - dy;
+  }
+
+  function endPan() {
+    pan.current = null;
+  }
+
+  function dragHandle(event: PointerEvent<SVGCircleElement>, index: number) {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       onMove(index, toPhoto(event.clientX, event.clientY));
     }
   }
 
   return (
-    <div className="photo-canvas">
-      <img src={src} alt="Photo du jardin" width={photo.width_px} height={photo.height_px} />
-      <svg
-        ref={svg}
-        data-testid="photo-canvas"
-        viewBox={`0 0 ${photo.width_px} ${photo.height_px}`}
-        preserveAspectRatio="none"
-        onClick={(event) => onAdd(toPhoto(event.clientX, event.clientY))}
+    <>
+      <div className="toolbar" role="group" aria-label="Zoom">
+        <button
+          type="button"
+          aria-label="Dézoomer"
+          disabled={zoom <= 1}
+          onClick={() => zoomBy(1 / ZOOM_STEP)}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          aria-label="Zoomer"
+          disabled={zoom >= MAX_ZOOM}
+          onClick={() => zoomBy(ZOOM_STEP)}
+        >
+          +
+        </button>
+        <button type="button" disabled={zoom === 1} onClick={() => setZoom(1)}>
+          Photo entière
+        </button>
+        <small>{Math.round(zoom * 100)} %</small>
+      </div>
+      {/* Taille fixe : si le cadre grandissait avec le zoom, le point visé s'échapperait. */}
+      <div
+        className="photo-viewport"
+        ref={viewport}
+        data-testid="photo-viewport"
+        style={{
+          aspectRatio: ratio,
+          width: `min(100%, ${70 * ratio}vh)`,
+          overflow: zoom > 1 ? "auto" : "hidden",
+        }}
       >
-        {shapes.map(({ id, className, points, closed }) => {
-          const Tag = closed ? "polygon" : "polyline";
-          return <Tag key={id} className={className} points={points.join(" ")} />;
-        })}
-        {active?.points.map(([x, y], index) => (
-          <circle
-            key={index}
-            className="handle"
-            cx={x}
-            cy={y}
-            r={radius}
-            onClick={(event) => event.stopPropagation()}
-            onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
-            onPointerMove={(event) => drag(event, index)}
+        <div className="photo-canvas" style={{ width: `${zoom * 100}%` }}>
+          <img
+            src={src}
+            alt="Photo du jardin"
+            width={photo.width_px}
+            height={photo.height_px}
+            draggable={false}
           />
-        ))}
-      </svg>
-    </div>
+          <svg
+            ref={svg}
+            data-testid="photo-canvas"
+            viewBox={`0 0 ${photo.width_px} ${photo.height_px}`}
+            preserveAspectRatio="none"
+            onPointerDown={startPan}
+            onPointerMove={movePan}
+            onPointerUp={endPan}
+            onPointerCancel={endPan}
+            onPointerLeave={endPan}
+            onClick={(event) => {
+              if (!panned.current) onAdd(toPhoto(event.clientX, event.clientY));
+            }}
+          >
+            {shapes.map(({ id, className, points, closed }) => {
+              const Tag = closed ? "polygon" : "polyline";
+              return <Tag key={id} className={className} points={points.join(" ")} />;
+            })}
+            {active?.points.map(([x, y], index) => (
+              <circle
+                key={index}
+                className="handle"
+                cx={x}
+                cy={y}
+                r={radius}
+                onClick={(event) => event.stopPropagation()}
+                onPointerDown={(event) => {
+                  event.stopPropagation();
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                }}
+                onPointerMove={(event) => dragHandle(event, index)}
+              />
+            ))}
+          </svg>
+        </div>
+      </div>
+    </>
   );
 }

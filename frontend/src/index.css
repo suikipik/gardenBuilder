@@ -12,7 +12,7 @@
 }
 
 main {
-  max-width: 80rem;
+  max-width: 120rem;
   margin: 0 auto;
   padding: 2rem 1rem;
 }
@@ -71,12 +71,17 @@ figcaption {
 }
 
 .editor {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
-  gap: 1.5rem;
   border: 0;
   margin: 0;
   padding: 0;
+  min-width: 0;
+}
+
+.settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
 }
 
 .next-step {
@@ -125,6 +130,18 @@ svg circle {
   fill: none;
   stroke: #ffd400;
   stroke-width: 3;
+}
+
+.measure {
+  fill: none;
+  stroke: #4de1ff;
+  stroke-width: 3;
+}
+
+.measure-result {
+  display: block;
+  margin-top: 0.75rem;
+  font-weight: 600;
 }
 
 .zone {

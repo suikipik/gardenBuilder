@@ -6,7 +6,7 @@ const PHOTO = fileURLToPath(new URL("./fixtures/jardin.png", import.meta.url));
 
 async function photoPosition(page: Page, x: number, y: number) {
   const canvas = page.getByTestId("photo-canvas");
-  await canvas.scrollIntoViewIfNeeded();
+  await page.getByTestId("photo-viewport").scrollIntoViewIfNeeded();
   const box = (await canvas.boundingBox())!;
   return { x: box.x + (x / 800) * box.width, y: box.y + (y / 600) * box.height };
 }
@@ -76,6 +76,55 @@ test("une photo devient un plan métrique, retrouvé après rechargement", async
     .evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth));
   expect(loaded).toBe(800);
   await page.screenshot({ path: test.info().outputPath("plan.png"), fullPage: true });
+});
+
+test("on zoome, on déplace la photo et on mesure une distance", async ({ page }) => {
+  await createGarden(page, "Zoom et mesure");
+  await page.getByLabel("Importer une photo du jardin").setInputFiles(PHOTO);
+  await expect(page.getByAltText("Photo du jardin")).toBeVisible();
+  await page.getByRole("button", { name: "Mesurer" }).click();
+  await expect(page.getByText("Fixez d'abord l'échelle")).toBeVisible();
+
+  await page.getByRole("button", { name: "Échelle", exact: true }).click();
+  await clickPhoto(page, [[80, 540], [720, 540]]);
+  await page.getByLabel("Distance de l'échelle (m)").fill("8");
+  await page.getByRole("button", { name: "Mesurer" }).click();
+
+  // Le zoom garde sous le curseur le point visé.
+  const center = await photoPosition(page, 400, 300);
+  // Le curseur est arrondi au pixel : on suit le point de la photo réellement visé.
+  const target = { x: Math.round(center.x), y: Math.round(center.y) };
+  const box = (await page.getByTestId("photo-canvas").boundingBox())!;
+  const aimed = [
+    ((target.x - box.x) / box.width) * 800,
+    ((target.y - box.y) / box.height) * 600,
+  ] as const;
+  await page.mouse.move(target.x, target.y);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -300);
+  await page.keyboard.up("Control");
+  await expect(page.getByText("448 %")).toBeVisible();
+  const zoomed = await photoPosition(page, ...aimed);
+  expect(Math.hypot(zoomed.x - target.x, zoomed.y - target.y)).toBeLessThan(2);
+
+  // Glisser la photo la déplace sans poser de point.
+  await page.mouse.move(target.x, target.y);
+  await page.mouse.down();
+  await page.mouse.move(target.x + 60, target.y + 30, { steps: 5 });
+  await page.mouse.up();
+  const moved = await photoPosition(page, ...aimed);
+  expect(moved.x - zoomed.x).toBeCloseTo(60, 0);
+  expect(moved.y - zoomed.y).toBeCloseTo(30, 0);
+  await expect(page.locator(".handle")).toHaveCount(0);
+
+  await clickPhoto(page, [[380, 300], [420, 300]]);
+  await expect(page.getByText(/^Distance mesurée : 0,(49|50|51) m$/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Photo entière" }).click();
+  await clickPhoto(page, [[80, 60]]);
+  await expect(page.locator(".handle")).toHaveCount(1);
+  await clickPhoto(page, [[80, 540]]);
+  await expect(page.getByText(/^Distance mesurée : (5,9\d|6,0\d) m$/)).toBeVisible();
 });
 
 test("un contour croisé est refusé avec une explication", async ({ page }) => {

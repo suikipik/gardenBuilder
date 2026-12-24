@@ -10,8 +10,14 @@ export interface Calibration {
   origin_px: Point;
 }
 
-export function metersPerPixel({ point_a_px: a, point_b_px: b, distance_m }: Calibration): number {
-  return distance_m / Math.hypot(b[0] - a[0], b[1] - a[1]);
+type Scale = Pick<Calibration, "point_a_px" | "point_b_px" | "distance_m">;
+
+export function distance(a: Point, b: Point): number {
+  return Math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+
+export function metersPerPixel({ point_a_px: a, point_b_px: b, distance_m }: Scale): number {
+  return distance_m / distance(a, b);
 }
 
 /** Précision de 0,1 mm : évite de propager le bruit des flottants dans les données. */

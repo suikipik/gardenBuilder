@@ -5,6 +5,7 @@ import { defineConfig, devices } from "@playwright/test";
 // Ports et données dédiés : les tests ne touchent jamais aux projets de `make dev`.
 const api = "http://127.0.0.1:8100";
 const web = "http://127.0.0.1:5174";
+const dist = "node_modules/.e2e-dist";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -18,6 +19,11 @@ export default defineConfig({
       url: `${api}/api/health`,
       env: { GARDEN_DATA_DIR: join(tmpdir(), `garden-builder-e2e-${Date.now()}`) },
     },
-    { command: "npm run dev -- --port 5174", url: web, env: { API_URL: api } },
+    {
+      // Version compilée, dans un dossier à part : fonctionne même si `make dev` tourne.
+      command: `npx vite build --outDir ${dist} && npx vite preview --outDir ${dist} --port 5174`,
+      url: web,
+      env: { API_URL: api },
+    },
   ],
 });
