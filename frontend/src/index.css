@@ -2,10 +2,250 @@
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
   line-height: 1.5;
+  --accent: light-dark(#2f6b3a, #8fd19c);
+  --line: light-dark(#cdd5cc, #465046);
+  --muted: light-dark(#56605a, #a9b5ac);
+  --danger: light-dark(#a3271c, #ff9d92);
+  --terrace: #c98a5b;
+  --bed: #b0568f;
+  --lawn: #5fa84f;
 }
 
 main {
-  max-width: 60rem;
+  max-width: 120rem;
   margin: 0 auto;
   padding: 2rem 1rem;
+}
+
+a {
+  color: var(--accent);
+}
+
+button,
+input {
+  font: inherit;
+  padding: 0.35rem 0.7rem;
+}
+
+button[aria-pressed="true"],
+button.primary:enabled {
+  background: var(--accent);
+  color: light-dark(#fff, #10240f);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+}
+
+[role="alert"] {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.hint,
+small,
+figcaption {
+  color: var(--muted);
+}
+
+.toolbar,
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+
+.fields {
+  align-items: start;
+  gap: 1.5rem;
+}
+
+.tool {
+  display: flex;
+}
+
+.editor {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.next-step {
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  padding: 2rem 1rem;
+  text-align: center;
+}
+
+.photo-canvas {
+  position: relative;
+  line-height: 0;
+}
+
+.photo-canvas img {
+  width: 100%;
+  height: auto;
+}
+
+.photo-canvas svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+svg polygon,
+svg polyline,
+svg line {
+  vector-effect: non-scaling-stroke;
+}
+
+.boundary {
+  fill: rgb(47 107 58 / 0.12);
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.photo-canvas .boundary,
+.loupe .boundary {
+  stroke: #fff;
+}
+
+.scale {
+  fill: none;
+  stroke: #ffd400;
+  stroke-width: 3;
+}
+
+.measure {
+  fill: none;
+  stroke: #4de1ff;
+  stroke-width: 3;
+}
+
+.measure-result {
+  display: block;
+  margin-top: 0.75rem;
+  font-weight: 600;
+}
+
+.zone {
+  fill-opacity: 0.5;
+  stroke-width: 1.5;
+}
+
+.zone.terrace {
+  fill: var(--terrace);
+  stroke: var(--terrace);
+}
+
+.zone.bed {
+  fill: var(--bed);
+  stroke: var(--bed);
+}
+
+.zone.lawn {
+  fill: var(--lawn);
+  stroke: var(--lawn);
+}
+
+.handle {
+  cursor: grab;
+  touch-action: none;
+  pointer-events: all;
+}
+
+.handle path,
+.crosshair path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.handle .outline,
+.crosshair .outline {
+  stroke: rgb(0 0 0 / 0.75);
+  stroke-width: 3.5;
+}
+
+.loupe {
+  position: fixed;
+  z-index: 1;
+  overflow: hidden;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  outline: 1px solid rgb(0 0 0 / 0.6);
+  background-color: #222;
+  background-repeat: no-repeat;
+  background-origin: content-box;
+  box-sizing: content-box;
+  pointer-events: none;
+}
+
+.loupe svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.plan {
+  margin: 0;
+}
+
+.plan svg {
+  width: 100%;
+  max-height: 32rem;
+}
+
+.grid line {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.grid text {
+  fill: var(--muted);
+}
+
+.north path {
+  fill: var(--danger);
+}
+
+.legend {
+  list-style: none;
+  padding: 0;
+}
+
+.legend li {
+  border-left: 1rem solid;
+  padding-left: 0.5rem;
+  margin-block: 0.25rem;
+}
+
+.legend .terrace {
+  border-color: var(--terrace);
+}
+
+.legend .bed {
+  border-color: var(--bed);
+}
+
+.legend .lawn {
+  border-color: var(--lawn);
 }

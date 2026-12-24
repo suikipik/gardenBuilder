@@ -1,24 +1,15 @@
-import { useEffect, useState } from "react";
-import { fetchHealth } from "./api";
+import { useSyncExternalStore } from "react";
+import { HomePage } from "./HomePage";
+import { ProjectPage } from "./ProjectPage";
+
+function subscribe(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
 
 export function App() {
-  const [apiStatus, setApiStatus] = useState("Connexion à l'API…");
+  const hash = useSyncExternalStore(subscribe, () => window.location.hash);
+  const projectId = /^#\/projects\/([\w-]+)$/.exec(hash)?.[1];
 
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchHealth(controller.signal)
-      .then(({ version }) => setApiStatus(`API connectée (v${version})`))
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setApiStatus(`API indisponible (${String(error)})`);
-      });
-    return () => controller.abort();
-  }, []);
-
-  return (
-    <main>
-      <h1>Garden Builder</h1>
-      <p>Simulateur évolutif de jardin</p>
-      <p role="status">{apiStatus}</p>
-    </main>
-  );
+  return <main>{projectId ? <ProjectPage key={projectId} id={projectId} /> : <HomePage />}</main>;
 }

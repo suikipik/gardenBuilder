@@ -1,21 +1,29 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+
+// Ports et données dédiés : les tests ne touchent jamais aux projets de `make dev`.
+const api = "http://127.0.0.1:8100";
+const web = "http://127.0.0.1:5174";
+const dist = "node_modules/.e2e-dist";
 
 export default defineConfig({
   testDir: "./e2e",
   forbidOnly: !!process.env.CI,
-  use: { baseURL: "http://127.0.0.1:5173", trace: "retain-on-failure" },
+  use: { baseURL: web, trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
     {
-      command: "uv run uvicorn app.main:app --port 8000",
+      command: "uv run uvicorn --factory app.main:create_app --port 8100",
       cwd: "../backend",
-      url: "http://127.0.0.1:8000/api/health",
-      reuseExistingServer: !process.env.CI,
+      url: `${api}/api/health`,
+      env: { GARDEN_DATA_DIR: join(tmpdir(), `garden-builder-e2e-${Date.now()}`) },
     },
     {
-      command: "npm run dev",
-      url: "http://127.0.0.1:5173",
-      reuseExistingServer: !process.env.CI,
+      // Version compilée, dans un dossier à part : fonctionne même si `make dev` tourne.
+      command: `npx vite build --outDir ${dist} && npx vite preview --outDir ${dist} --port 5174`,
+      url: web,
+      env: { API_URL: api },
     },
   ],
 });

@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import {
+  area,
+  bottomLeft,
+  type Calibration,
+  gridStep,
+  metersPerPixel,
+  type Point,
+  toMeters,
+  toPixels,
+} from "./geometry";
+
+const calibration: Calibration = {
+  point_a_px: [80, 540],
+  point_b_px: [720, 540],
+  distance_m: 8,
+  origin_px: [80, 540],
+};
+
+describe("conversion pixels/mètres", () => {
+  it("déduit l'échelle de la distance connue, même en diagonale", () => {
+    expect(metersPerPixel(calibration)).toBe(0.0125);
+    expect(
+      metersPerPixel({ ...calibration, point_a_px: [0, 0], point_b_px: [30, 40], distance_m: 5 }),
+    ).toBe(0.1);
+  });
+
+  it("oriente l'axe y vers le haut", () => {
+    expect(toMeters([80, 540], calibration)).toEqual([0, 0]);
+    expect(toMeters([720, 60], calibration)).toEqual([8, 6]);
+  });
+
+  it("est stable après un aller-retour", () => {
+    const meters = toMeters([333.33, 217.77], calibration);
+    expect(toMeters(toPixels(meters, calibration), calibration)).toEqual(meters);
+  });
+});
+
+describe("mesures", () => {
+  const square: Point[] = [[0, 0], [8, 0], [8, 6], [0, 6]];
+
+  it("calcule la surface quel que soit le sens du tracé", () => {
+    expect(area(square)).toBe(48);
+    expect(area([...square].reverse())).toBe(48);
+  });
+
+  it("place l'origine en bas à gauche de la photo", () => {
+    expect(bottomLeft([[80, 60], [720, 540], [90, 500]])).toEqual([80, 540]);
+  });
+
+  it.each([[8, 1], [12, 1], [13, 2], [60, 5], [100, 10], [0.6, 0.05]])(
+    "choisit un pas de grille lisible pour %s m",
+    (extent, step) => expect(gridStep(extent)).toBeCloseTo(step),
+  );
+});
