@@ -1,6 +1,7 @@
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Photo } from "./api";
 import type { Point } from "./geometry";
+import { type Hover, Loupe } from "./Loupe";
 
 export interface Shape {
   id: string;
@@ -20,6 +21,8 @@ interface Props {
 
 const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.5;
+/** Croix entourée, de rayon 1 : le point visé est à l'intersection. */
+const TARGET = "M-1 0A1 1 0 1 1 1 0A1 1 0 1 1 -1 0ZM-1 0H1M0 -1V1";
 /** Déplacement (px écran) à partir duquel un clic devient un glisser de la photo. */
 const PAN_THRESHOLD = 4;
 
@@ -31,6 +34,7 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
   const viewport = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const [zoom, setZoom] = useState(1);
+  const [hover, setHover] = useState<Hover | null>(null);
   /** Point de la photo (fraction) à garder sous un point de la vue (px) après un zoom. */
   const anchor = useRef<{ fraction: Point; view: Point } | null>(null);
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -39,7 +43,7 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
   const active = shapes.find((shape) => shape.id === activeId);
   const ratio = photo.width_px / photo.height_px;
   // Taille constante à l'écran quel que soit le zoom.
-  const radius = Math.max(photo.width_px, photo.height_px) / 180 / zoom;
+  const radius = Math.max(photo.width_px, photo.height_px) / 130 / zoom;
 
   function zoomBy(factor: number, clientX?: number, clientY?: number) {
     const view = viewport.current!.getBoundingClientRect();
@@ -84,6 +88,14 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
     ];
   }
 
+  function trackHover(event: PointerEvent<SVGSVGElement>) {
+    setHover({
+      client: [event.clientX, event.clientY],
+      point: toPhoto(event.clientX, event.clientY),
+      scale: svg.current!.getBoundingClientRect().width / photo.width_px,
+    });
+  }
+
   function startPan(event: PointerEvent<SVGSVGElement>) {
     panned.current = false;
     // Au doigt, le défilement natif du navigateur suffit.
@@ -93,12 +105,13 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
   }
 
   function movePan(event: PointerEvent<SVGSVGElement>) {
-    if (!pan.current) return;
+    if (!pan.current) return trackHover(event);
     const dx = event.clientX - pan.current.x;
     const dy = event.clientY - pan.current.y;
     if (!panned.current && Math.hypot(dx, dy) < PAN_THRESHOLD) return;
     if (!panned.current) event.currentTarget.setPointerCapture(event.pointerId);
     panned.current = true;
+    setHover(null);
     viewport.current!.scrollLeft = pan.current.left - dx;
     viewport.current!.scrollTop = pan.current.top - dy;
   }
@@ -107,11 +120,16 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
     pan.current = null;
   }
 
-  function dragHandle(event: PointerEvent<SVGCircleElement>, index: number) {
+  function dragHandle(event: PointerEvent<SVGGElement>, index: number) {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       onMove(index, toPhoto(event.clientX, event.clientY));
     }
   }
+
+  const drawings = shapes.map(({ id, className, points, closed }) => {
+    const Tag = closed ? "polygon" : "polyline";
+    return <Tag key={id} className={className} points={points.join(" ")} />;
+  });
 
   return (
     <>
@@ -142,6 +160,8 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
         className="photo-viewport"
         ref={viewport}
         data-testid="photo-viewport"
+        // Après un défilement ou un zoom, le curseur ne survole plus le même point.
+        onScroll={() => setHover(null)}
         style={{
           aspectRatio: ratio,
           width: `min(100%, ${70 * ratio}vh)`,
@@ -165,33 +185,39 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
             onPointerMove={movePan}
             onPointerUp={endPan}
             onPointerCancel={endPan}
-            onPointerLeave={endPan}
+            onPointerLeave={() => {
+              endPan();
+              setHover(null);
+            }}
             onClick={(event) => {
               if (!panned.current) onAdd(toPhoto(event.clientX, event.clientY));
             }}
           >
-            {shapes.map(({ id, className, points, closed }) => {
-              const Tag = closed ? "polygon" : "polyline";
-              return <Tag key={id} className={className} points={points.join(" ")} />;
-            })}
+            {drawings}
             {active?.points.map(([x, y], index) => (
-              <circle
+              <g
                 key={index}
                 className="handle"
-                cx={x}
-                cy={y}
-                r={radius}
+                transform={`translate(${x} ${y}) scale(${radius})`}
                 onClick={(event) => event.stopPropagation()}
                 onPointerDown={(event) => {
                   event.stopPropagation();
                   event.currentTarget.setPointerCapture(event.pointerId);
                 }}
                 onPointerMove={(event) => dragHandle(event, index)}
-              />
+              >
+                <path className="outline" d={TARGET} />
+                <path d={TARGET} />
+              </g>
             ))}
           </svg>
         </div>
       </div>
+      {hover && (
+        <Loupe photo={photo} src={src} hover={hover}>
+          {drawings}
+        </Loupe>
+      )}
     </>
   );
 }

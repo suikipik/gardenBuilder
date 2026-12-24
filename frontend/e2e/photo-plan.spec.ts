@@ -90,6 +90,14 @@ test("on zoome, on déplace la photo et on mesure une distance", async ({ page }
   await page.getByLabel("Distance de l'échelle (m)").fill("8");
   await page.getByRole("button", { name: "Mesurer" }).click();
 
+  // La loupe est centrée sur le point survolé.
+  const hovered = await photoPosition(page, 200, 150);
+  await page.mouse.move(hovered.x, hovered.y);
+  const viewBox = await page.getByTestId("loupe").locator("svg").first().getAttribute("viewBox");
+  const [left, top, width, height] = viewBox!.split(" ").map(Number);
+  expect(Math.abs(left! + width! / 2 - 200)).toBeLessThan(1);
+  expect(Math.abs(top! + height! / 2 - 150)).toBeLessThan(1);
+
   // Le zoom garde sous le curseur le point visé.
   const center = await photoPosition(page, 400, 300);
   // Le curseur est arrondi au pixel : on suit le point de la photo réellement visé.
@@ -111,6 +119,7 @@ test("on zoome, on déplace la photo et on mesure une distance", async ({ page }
   await page.mouse.move(target.x, target.y);
   await page.mouse.down();
   await page.mouse.move(target.x + 60, target.y + 30, { steps: 5 });
+  await expect(page.getByTestId("loupe")).toHaveCount(0);
   await page.mouse.up();
   const moved = await photoPosition(page, ...aimed);
   expect(moved.x - zoomed.x).toBeCloseTo(60, 0);
