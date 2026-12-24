@@ -1,31 +1,5 @@
-import { fileURLToPath } from "node:url";
-import { expect, type Page, test } from "@playwright/test";
-
-// Vue du dessus de 800 × 600 px, 80 px par mètre : parcelle de 8 × 6 m.
-const PHOTO = fileURLToPath(new URL("./fixtures/jardin.png", import.meta.url));
-
-async function photoPosition(page: Page, x: number, y: number) {
-  const canvas = page.getByTestId("photo-canvas");
-  await page.getByTestId("photo-viewport").scrollIntoViewIfNeeded();
-  const box = (await canvas.boundingBox())!;
-  return { x: box.x + (x / 800) * box.width, y: box.y + (y / 600) * box.height };
-}
-
-async function clickPhoto(page: Page, points: [number, number][]) {
-  for (const point of points) {
-    const { x, y } = await photoPosition(page, ...point);
-    await page.mouse.click(x, y);
-  }
-}
-
-async function createGarden(page: Page, name: string) {
-  await page.goto("/");
-  await page.getByLabel("Nom du jardin").fill(name);
-  await page.getByRole("button", { name: "Créer le jardin" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
-}
-
-const save = (page: Page) => page.getByRole("button", { name: "Enregistrer le plan" });
+import { expect, test } from "@playwright/test";
+import { clickPhoto, createGarden, PHOTO, photoPosition, save } from "./helpers";
 
 test("une photo devient un plan métrique, retrouvé après rechargement", async ({ page }) => {
   await createGarden(page, "Jardin de démonstration");
@@ -63,16 +37,17 @@ test("une photo devient un plan métrique, retrouvé après rechargement", async
   expect(plan.parcel.north_angle_deg).toBe(30);
   expect(plan.parcel.zones[0].type).toBe("lawn");
 
-  const caption = await page.locator("figcaption").textContent();
+  const caption = await page.locator("figcaption").filter({ visible: true }).textContent();
   await page.goto("/");
   await page.getByRole("link", { name: "Jardin de démonstration" }).click();
   await page.reload();
   await expect(page.getByRole("img", { name: "Plan 2D de la parcelle" })).toBeVisible();
-  await expect(page.locator("figcaption")).toHaveText(caption!);
+  await expect(page.locator("figcaption").filter({ visible: true })).toHaveText(caption!);
   await expect(page.getByLabel("Nord (°)")).toHaveValue("30");
-  await expect(page.getByText(/^Pelouse : 1[12],\d m²$/)).toBeVisible();
+  await expect(page.getByText(/^A\. Pelouse : 1[12],\d m²$/).filter({ visible: true })).toBeVisible();
   const loaded = await page
     .getByAltText("Photo du jardin")
+    .filter({ visible: true })
     .evaluate((image: HTMLImageElement) => image.decode().then(() => image.naturalWidth));
   expect(loaded).toBe(800);
   await page.screenshot({ path: test.info().outputPath("plan.png"), fullPage: true });

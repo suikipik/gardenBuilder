@@ -7,7 +7,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from app.models import Parcel, Photo, Plan, PlanInput, Project, ProjectSummary
+from app.models import (
+    Calibration,
+    Inventory,
+    Parcel,
+    Photo,
+    Plan,
+    PlanInput,
+    Project,
+    ProjectSummary,
+)
 
 
 class NotFoundError(Exception):
@@ -16,6 +25,21 @@ class NotFoundError(Exception):
 
 class ConflictError(Exception):
     pass
+
+
+def _recalibrate(inventory: Inventory, old: Calibration, new: Calibration) -> None:
+    """Garde chaque plante sur le même pixel de la photo quand l'échelle est corrigée.
+
+    Les hauteurs et couronnes, saisies directement en mètres, ne changent pas.
+    """
+    old_scale, new_scale = old.meters_per_pixel, new.meters_per_pixel
+    for plant in inventory.plants:
+        x_px = old.origin_px[0] + plant.position_m[0] / old_scale
+        y_px = old.origin_px[1] - plant.position_m[1] / old_scale
+        plant.position_m = (
+            round((x_px - new.origin_px[0]) * new_scale, 4),
+            round((new.origin_px[1] - y_px) * new_scale, 4),
+        )
 
 
 class Store:
@@ -33,10 +57,15 @@ class Store:
                     updated_at TEXT NOT NULL,
                     revision INTEGER NOT NULL,
                     photo TEXT,
-                    plan TEXT
+                    plan TEXT,
+                    inventory TEXT
                 )
                 """
             )
+            # Bases créées avant l'inventaire (jalon 1).
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(projects)")}
+            if "inventory" not in columns:
+                db.execute("ALTER TABLE projects ADD COLUMN inventory TEXT")
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -59,11 +88,12 @@ class Store:
         if row is None:
             raise NotFoundError("Projet introuvable.")
         data = dict(row)
-        photo, plan = data.pop("photo"), data.pop("plan")
+        photo, plan, inventory = (data.pop(key) for key in ("photo", "plan", "inventory"))
         return Project(
             **data,
             photo=Photo.model_validate_json(photo) if photo else None,
             plan=Plan.model_validate_json(plan) if plan else None,
+            inventory=Inventory.model_validate_json(inventory) if inventory else Inventory(),
         )
 
     @staticmethod
@@ -74,12 +104,14 @@ class Store:
     @staticmethod
     def _save(db: sqlite3.Connection, project: Project) -> None:
         db.execute(
-            "UPDATE projects SET updated_at = ?, revision = ?, photo = ?, plan = ? WHERE id = ?",
+            "UPDATE projects SET updated_at = ?, revision = ?, photo = ?, plan = ?, inventory = ?"
+            " WHERE id = ?",
             (
                 project.updated_at.isoformat(),
                 project.revision,
                 project.photo.model_dump_json() if project.photo else None,
                 project.plan.model_dump_json() if project.plan else None,
+                project.inventory.model_dump_json(),
                 project.id,
             ),
         )
@@ -136,7 +168,19 @@ class Store:
                 raise ConflictError("Importez une photo avant d'enregistrer le plan.")
             # Une seule parcelle par projet dans le POC : son identifiant en découle.
             parcel = Parcel(parcel_id=f"parcel-{project.id}", **plan.parcel.model_dump())
+            if project.plan and project.plan.calibration != plan.calibration:
+                _recalibrate(project.inventory, project.plan.calibration, plan.calibration)
             project.plan = Plan(calibration=plan.calibration, parcel=parcel)
+            self._touch(project)
+            self._save(db, project)
+        return project
+
+    def set_inventory(self, project_id: str, inventory: Inventory) -> Project:
+        with self._transaction() as db:
+            project = self._load(db, project_id)
+            if project.plan is None:
+                raise ConflictError("Enregistrez le plan avant de placer des plantes.")
+            project.inventory = inventory
             self._touch(project)
             self._save(db, project)
         return project

@@ -1,21 +1,46 @@
-import type { ParcelInput, ZoneType } from "./api";
-import { area, gridStep, type Point } from "./geometry";
-
-export const ZONE_LABELS: Record<ZoneType, string> = {
-  terrace: "Terrasse",
-  bed: "Massif",
-  lawn: "Pelouse",
-};
-
-const formatNumber = (value: number) =>
-  value.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+import { useId } from "react";
+import type { ParcelInput, Plant, PlantKind } from "./api";
+import { area, centroid, gridStep, pathLength, type Point } from "./geometry";
+import { formatNumber, KIND_LABEL, letter, ZONE_LABELS } from "./labels";
 
 const ticks = (from: number, to: number, step: number) =>
   Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
 
+interface Props {
+  parcel: ParcelInput;
+  plants?: (Plant & { kind: PlantKind })[];
+  /** Plantes à faire ressortir : sélectionnée ou survolée. */
+  highlightedIds?: (string | undefined)[];
+  /** Cadre sur la parcelle et les plantes ; les zones qui débordent sont coupées. */
+  focusParcel?: boolean;
+  onSelect?: (id: string) => void;
+  onHover?: (id?: string) => void;
+}
+
 /** Plan métrique. Le SVG utilise y vers le bas : les ordonnées sont inversées à l'affichage. */
-export function PlanView({ parcel }: { parcel: ParcelInput }) {
-  const points = [parcel.boundary, ...parcel.zones.map((zone) => zone.polygon)].flat();
+export function PlanView({
+  parcel,
+  plants = [],
+  highlightedIds = [],
+  focusParcel = false,
+  onSelect,
+  onHover,
+}: Props) {
+  const clipId = useId();
+  const surroundings = focusParcel
+    ? []
+    : [
+        ...parcel.zones.flatMap((zone) => zone.polygon),
+        ...parcel.watercourses.flatMap((watercourse) => watercourse.path),
+      ];
+  const points = [
+    ...parcel.boundary,
+    ...surroundings,
+    ...plants.flatMap(({ position_m: [x, y], crown_diameter_m: d }): Point[] => [
+      [x - d / 2, y - d / 2],
+      [x + d / 2, y + d / 2],
+    ]),
+  ];
   const xs = points.map(([x]) => x);
   const ys = points.map(([, y]) => y);
   const extent = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
@@ -27,8 +52,15 @@ export function PlanView({ parcel }: { parcel: ParcelInput }) {
 
   const unit = extent / 100;
   const margin = unit * 12;
+  // Une zone peut avoir son centre hors du cadre : son repère reste au bord.
+  const clampX = (x: number) => Math.min(maxX - unit * 3, Math.max(minX + unit * 3, x));
+  const clampY = (y: number) => Math.min(maxY - unit * 3, Math.max(minY + unit * 3, y));
   const label = (value: number) => Number(value.toFixed(3)).toLocaleString("fr-FR");
   const path = (polygon: Point[]) => polygon.map(([x, y]) => `${x},${-y}`).join(" ");
+
+  const kinds = (Object.keys(KIND_LABEL) as PlantKind[]).filter((kind) =>
+    plants.some((plant) => plant.kind === kind),
+  );
 
   return (
     <figure className="plan">
@@ -56,12 +88,90 @@ export function PlanView({ parcel }: { parcel: ParcelInput }) {
             </g>
           ))}
         </g>
-        <polygon className="boundary" points={path(parcel.boundary)} />
-        {parcel.zones.map((zone) => (
-          <polygon key={zone.id} className={`zone ${zone.type}`} points={path(zone.polygon)}>
-            <title>{ZONE_LABELS[zone.type]}</title>
-          </polygon>
-        ))}
+        <clipPath id={clipId}>
+          <rect x={minX} y={-maxY} width={maxX - minX} height={maxY - minY} />
+        </clipPath>
+        <g clipPath={`url(#${clipId})`}>
+          <polygon className="boundary" points={path(parcel.boundary)} />
+          {parcel.zones.map((zone) => (
+            <polygon key={zone.id} className={`zone ${zone.type}`} points={path(zone.polygon)}>
+              <title>{ZONE_LABELS[zone.type]}</title>
+            </polygon>
+          ))}
+          {parcel.watercourses.map((watercourse) => (
+            <polyline
+              key={watercourse.id}
+              className="stream"
+              points={path(watercourse.path)}
+              style={{ strokeWidth: watercourse.width_m, vectorEffect: "none" }}
+            >
+              <title>Ruisseau</title>
+            </polyline>
+          ))}
+        </g>
+        {parcel.zones.map((zone, index) => {
+          const [x, y] = centroid(zone.polygon);
+          return (
+            <text
+              key={zone.id}
+              className="map-label"
+              x={clampX(x)}
+              y={-clampY(y) + unit * 1.3}
+              textAnchor="middle"
+            >
+              {letter(index)}
+            </text>
+          );
+        })}
+        {parcel.watercourses.map(({ id, path }, index) => {
+          const [x, y] = path[Math.floor(path.length / 2)]!;
+          return (
+            <text
+              key={id}
+              className="map-label"
+              x={clampX(x)}
+              y={-clampY(y) - unit * 1.5}
+              textAnchor="middle"
+            >
+              {letter(parcel.zones.length + index)}
+            </text>
+          );
+        })}
+        {plants.map((plant, index) => {
+          const {
+            id,
+            kind,
+            name,
+            position_m: [x, y],
+            crown_diameter_m,
+          } = plant;
+          const highlighted = highlightedIds.includes(id);
+          return (
+            <g
+              key={id}
+              className="plant"
+              onClick={() => onSelect?.(id)}
+              onPointerEnter={() => onHover?.(id)}
+              onPointerLeave={() => onHover?.()}
+            >
+              <title>{`${index + 1}. ${name}`}</title>
+              <circle
+                className={`crown ${kind}${highlighted ? " selected" : ""}`}
+                cx={x}
+                cy={-y}
+                r={crown_diameter_m / 2}
+              />
+              <text
+                className={highlighted ? "map-label selected" : "map-label"}
+                x={x}
+                y={-y - crown_diameter_m / 2 - unit * 0.8}
+                textAnchor="middle"
+              >
+                {index + 1}
+              </text>
+            </g>
+          );
+        })}
         <g
           className="north"
           transform={`translate(${maxX + margin / 2} ${-maxY - margin / 2}) rotate(${parcel.north_angle_deg}) scale(${unit})`}
@@ -73,15 +183,24 @@ export function PlanView({ parcel }: { parcel: ParcelInput }) {
         Surface : {formatNumber(area(parcel.boundary))} m². Grille en mètres, un carreau ={" "}
         {label(step)} m. La flèche indique le nord.
       </figcaption>
-      {parcel.zones.length > 0 && (
-        <ul className="legend">
-          {parcel.zones.map((zone) => (
-            <li key={zone.id} className={zone.type}>
-              {ZONE_LABELS[zone.type]} : {formatNumber(area(zone.polygon))} m²
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="legend">
+        {kinds.map((kind) => (
+          <li key={kind} className={kind}>
+            {KIND_LABEL[kind]}
+          </li>
+        ))}
+        {parcel.zones.map((zone, index) => (
+          <li key={zone.id} className={zone.type}>
+            {letter(index)}. {ZONE_LABELS[zone.type]} : {formatNumber(area(zone.polygon))} m²
+          </li>
+        ))}
+        {parcel.watercourses.map((watercourse, index) => (
+          <li key={watercourse.id} className="stream">
+            {letter(parcel.zones.length + index)}. Ruisseau :{" "}
+            {formatNumber(pathLength(watercourse.path))} m de long
+          </li>
+        ))}
+      </ul>
     </figure>
   );
 }

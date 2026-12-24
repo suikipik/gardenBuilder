@@ -49,6 +49,25 @@ export function area(points: Point[]): number {
   return Math.abs(sum) / 2;
 }
 
+/** Centre de gravité d'un polygone, pour y poser une étiquette. */
+export function centroid(points: Point[]): Point {
+  let sum = 0;
+  let cx = 0;
+  let cy = 0;
+  points.forEach(([x, y], i) => {
+    const [nextX, nextY] = points[(i + 1) % points.length]!;
+    const cross = x * nextY - nextX * y;
+    sum += cross;
+    cx += (x + nextX) * cross;
+    cy += (y + nextY) * cross;
+  });
+  return sum === 0 ? points[0]! : [cx / (3 * sum), cy / (3 * sum)];
+}
+
+export function pathLength(points: Point[]): number {
+  return points.slice(1).reduce((sum, point, i) => sum + distance(points[i]!, point), 0);
+}
+
 /** Pas de grille « rond » (1, 2 ou 5 × 10ⁿ) donnant au plus `maxLines` intervalles. */
 export function gridStep(extent: number, maxLines = 12): number {
   const raw = extent / maxLines;

@@ -1,6 +1,7 @@
 """Contrats versionnés échangés entre les couches (voir docs/contrats.md)."""
 
 from datetime import datetime
+from math import dist
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -12,6 +13,8 @@ from pydantic import (
     model_validator,
 )
 from shapely.geometry import Polygon
+
+from app.catalog import SPECIES
 
 Point = tuple[FiniteFloat, FiniteFloat]
 
@@ -31,10 +34,32 @@ PolygonM = Annotated[
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
+ObjectId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+
+
+def _check_unique(items: list) -> None:
+    if len({item.id for item in items}) != len(items):
+        raise ValueError("Deux objets ont le même identifiant.")
+
+
 class Zone(BaseModel):
-    id: Annotated[str, StringConstraints(min_length=1, max_length=64)]
-    type: Literal["terrace", "bed", "lawn"]
+    id: ObjectId
+    type: Literal["terrace", "bed", "lawn", "pond", "meadow", "scrub", "path", "woodland"]
     polygon: PolygonM
+
+
+class Watercourse(BaseModel):
+    """Ruisseau : une ligne et sa largeur, de l'amont vers l'aval ou l'inverse."""
+
+    id: ObjectId
+    path: Annotated[list[Point], Field(min_length=2, max_length=500)]
+    width_m: Annotated[float, Field(gt=0, le=100)]
+
+    @model_validator(mode="after")
+    def _check_length(self) -> "Watercourse":
+        if len(set(self.path)) < 2:
+            raise ValueError("Un ruisseau a une longueur nulle.")
+        return self
 
 
 class ParcelInput(BaseModel):
@@ -42,16 +67,13 @@ class ParcelInput(BaseModel):
     units: Literal["m"] = "m"
     north_angle_deg: Annotated[float, Field(ge=0, lt=360)]
     boundary: PolygonM
+    # Zones et ruisseaux peuvent dépasser de la parcelle : les abords comptent (ombre, eau).
     zones: Annotated[list[Zone], Field(max_length=100)] = []
+    watercourses: Annotated[list[Watercourse], Field(max_length=20)] = []
 
     @model_validator(mode="after")
-    def _check_zones(self) -> "ParcelInput":
-        if len({zone.id for zone in self.zones}) != len(self.zones):
-            raise ValueError("Deux zones ont le même identifiant.")
-        parcel = Polygon(self.boundary)
-        for zone in self.zones:
-            if parcel.intersection(Polygon(zone.polygon)).area <= 0:
-                raise ValueError("Une zone est entièrement hors de la parcelle.")
+    def _check_ids(self) -> "ParcelInput":
+        _check_unique([*self.zones, *self.watercourses])
         return self
 
 
@@ -73,6 +95,10 @@ class Calibration(BaseModel):
             raise ValueError("Les deux points de l'échelle sont confondus.")
         return self
 
+    @property
+    def meters_per_pixel(self) -> float:
+        return self.distance_m / dist(self.point_a_px, self.point_b_px)
+
 
 class PlanInput(BaseModel):
     calibration: Calibration
@@ -82,6 +108,34 @@ class PlanInput(BaseModel):
 class Plan(BaseModel):
     calibration: Calibration
     parcel: Parcel
+
+
+class Plant(BaseModel):
+    id: ObjectId
+    species_id: str
+    name: Name
+    position_m: Point
+    height_m: Annotated[float, Field(gt=0, le=80)]
+    crown_diameter_m: Annotated[float, Field(gt=0, le=60)]
+    # Confiance dans l'identification de l'espèce, de 0 à 1.
+    confidence: Annotated[float, Field(ge=0, le=1)]
+    source: Literal["manual"] = "manual"
+
+    @model_validator(mode="after")
+    def _check_species(self) -> "Plant":
+        if self.species_id not in SPECIES:
+            raise ValueError("Espèce absente du catalogue.")
+        return self
+
+
+class Inventory(BaseModel):
+    schema_version: Literal["1.0"] = "1.0"
+    plants: Annotated[list[Plant], Field(max_length=1000)] = []
+
+    @model_validator(mode="after")
+    def _check_ids(self) -> "Inventory":
+        _check_unique(self.plants)
+        return self
 
 
 class Photo(BaseModel):
@@ -107,3 +161,4 @@ class Project(ProjectSummary):
     schema_version: Literal["1.0"] = "1.0"
     photo: Photo | None = None
     plan: Plan | None = None
+    inventory: Inventory = Inventory()
