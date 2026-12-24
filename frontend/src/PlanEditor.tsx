@@ -9,8 +9,12 @@ import {
   toMeters,
   toPixels,
 } from "./geometry";
-import { PhotoCanvas, type Shape } from "./PhotoCanvas";
-import { PlanView, ZONE_LABELS } from "./PlanView";
+import { Drawing, type Shape } from "./Drawing";
+import { formatNumber, ZONE_LABELS, ZONE_TYPES } from "./labels";
+import { PhotoCanvas } from "./PhotoCanvas";
+import { PlanView } from "./PlanView";
+import { SaveBar } from "./SaveBar";
+import { useSave } from "./useSave";
 
 /** Brouillon en pixels de la photo ; converti en mètres pour l'aperçu et l'enregistrement. */
 interface Draft {
@@ -19,10 +23,13 @@ interface Draft {
   distance: string;
   north: string;
   zones: { id: string; type: ZoneType; points: Point[] }[];
+  streams: { id: string; width: string; points: Point[] }[];
 }
 
 function toDraft(plan: Project["plan"]): Draft {
-  if (!plan) return { boundary: [], scale: [], distance: "", north: "0", zones: [] };
+  if (!plan) {
+    return { boundary: [], scale: [], distance: "", north: "0", zones: [], streams: [] };
+  }
   const { calibration, parcel } = plan;
   const pixels = (points: Point[]) => points.map((point) => toPixels(point, calibration));
   return {
@@ -31,6 +38,11 @@ function toDraft(plan: Project["plan"]): Draft {
     distance: String(calibration.distance_m),
     north: String(parcel.north_angle_deg),
     zones: parcel.zones.map(({ id, type, polygon }) => ({ id, type, points: pixels(polygon) })),
+    streams: parcel.watercourses.map(({ id, path, width_m }) => ({
+      id,
+      width: String(width_m),
+      points: pixels(path),
+    })),
   };
 }
 
@@ -49,6 +61,12 @@ function toPlan(draft: Draft, savedOrigin?: Point): PlanInput | string {
   if (draft.zones.some((zone) => zone.points.length < 3)) {
     return "Chaque zone doit avoir au moins trois points.";
   }
+  if (draft.streams.some((stream) => stream.points.length < 2)) {
+    return "Chaque ruisseau doit avoir au moins deux points.";
+  }
+  if (draft.streams.some((stream) => !(Number(stream.width) > 0))) {
+    return "Indiquez la largeur de chaque ruisseau.";
+  }
   const calibration: Calibration = {
     point_a_px: a,
     point_b_px: b,
@@ -66,24 +84,27 @@ function toPlan(draft: Draft, savedOrigin?: Point): PlanInput | string {
       north_angle_deg: north,
       boundary: meters(draft.boundary),
       zones: draft.zones.map(({ id, type, points }) => ({ id, type, polygon: meters(points) })),
+      watercourses: draft.streams.map(({ id, width, points }) => ({
+        id,
+        path: meters(points),
+        width_m: Number(width),
+      })),
     },
   };
 }
 
+/** Mètres par pixel de photo, si l'échelle est déjà réglée. */
+function draftScale({ scale: [a, b], distance }: Draft): number | undefined {
+  if (!a || !b || pixelDistance(a, b) === 0 || !(Number(distance) > 0)) return undefined;
+  return metersPerPixel({ point_a_px: a, point_b_px: b, distance_m: Number(distance) });
+}
+
 /** Longueur réelle entre les deux points de mesure, ou la prochaine action à faire. */
 function describeMeasure([from, to]: Point[], draft: Draft): string {
-  const [a, b] = draft.scale;
-  const distance = Number(draft.distance);
-  if (!a || !b || pixelDistance(a, b) === 0 || !(distance > 0)) {
-    return "Fixez d'abord l'échelle pour pouvoir mesurer.";
-  }
+  const scale = draftScale(draft);
+  if (!scale) return "Fixez d'abord l'échelle pour pouvoir mesurer.";
   if (!from || !to) return "Cliquez deux points sur la photo pour mesurer leur distance.";
-  const scale = metersPerPixel({ point_a_px: a, point_b_px: b, distance_m: distance });
-  const meters = (pixelDistance(from, to) * scale).toLocaleString("fr-FR", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return `Distance mesurée : ${meters} m`;
+  return `Distance mesurée : ${formatNumber(pixelDistance(from, to) * scale, 2)} m`;
 }
 
 interface Props {
@@ -96,9 +117,7 @@ export function PlanEditor({ project, onSaved }: Props) {
   const [tool, setTool] = useState("boundary");
   /** Points de l'outil de mesure : une aide à la lecture, jamais enregistrée. */
   const [measure, setMeasure] = useState<Point[]>([]);
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const saveState = useSave(onSaved);
 
   const photo = project.photo!;
   const plan = toPlan(draft, project.plan?.calibration.origin_px);
@@ -106,8 +125,7 @@ export function PlanEditor({ project, onSaved }: Props) {
 
   function edit(change: (draft: Draft) => Draft) {
     setDraft(change);
-    setDirty(true);
-    setError("");
+    saveState.markDirty();
   }
 
   function editPoints(change: (points: Point[]) => Point[]) {
@@ -127,6 +145,9 @@ export function PlanEditor({ project, onSaved }: Props) {
         zones: current.zones.map((zone) =>
           zone.id === tool ? { ...zone, points: change(zone.points) } : zone,
         ),
+        streams: current.streams.map((stream) =>
+          stream.id === tool ? { ...stream, points: change(stream.points) } : stream,
+        ),
       };
     });
   }
@@ -137,25 +158,31 @@ export function PlanEditor({ project, onSaved }: Props) {
     setTool(id);
   }
 
-  function removeZone(id: string) {
-    edit((current) => ({ ...current, zones: current.zones.filter((zone) => zone.id !== id) }));
+  function addStream() {
+    const id = `stream-${crypto.randomUUID()}`;
+    edit((current) => ({
+      ...current,
+      streams: [...current.streams, { id, width: "1", points: [] }],
+    }));
+    setTool(id);
+  }
+
+  function remove(id: string) {
+    edit((current) => ({
+      ...current,
+      zones: current.zones.filter((zone) => zone.id !== id),
+      streams: current.streams.filter((stream) => stream.id !== id),
+    }));
     if (tool === id) setTool("boundary");
   }
 
-  async function save() {
-    if (!ready) return;
-    setSaving(true);
-    setError("");
-    try {
-      onSaved(await savePlan(project.id, plan));
-      setDirty(false);
-    } catch (cause) {
-      setError((cause as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
+  const scale = draftScale(draft);
+  const activeZone = draft.zones.find((zone) => zone.id === tool);
+  const activeStream = draft.streams.find((stream) => stream.id === tool);
+  const objects = [
+    ...draft.zones.map(({ id, type }, i) => ({ id, label: `${ZONE_LABELS[type]} ${i + 1}` })),
+    ...draft.streams.map(({ id }, i) => ({ id, label: `Ruisseau ${i + 1}` })),
+  ];
   const shapes: Shape[] = [
     { id: "boundary", className: "boundary", points: draft.boundary, closed: true },
     ...draft.zones.map(({ id, type, points }) => ({
@@ -163,6 +190,13 @@ export function PlanEditor({ project, onSaved }: Props) {
       className: `zone ${type}`,
       points,
       closed: true,
+    })),
+    ...draft.streams.map(({ id, width, points }) => ({
+      id,
+      className: "stream",
+      points,
+      closed: false,
+      width: scale && Number(width) > 0 ? Number(width) / scale : undefined,
     })),
     { id: "scale", className: "scale", points: draft.scale, closed: false },
     { id: "measure", className: "measure", points: measure, closed: false },
@@ -183,42 +217,87 @@ export function PlanEditor({ project, onSaved }: Props) {
         la photo pour la déplacer. Les mesures supposent une photo prise du dessus : une vue oblique les fausse.
       </p>
       {/* Verrouillé pendant l'enregistrement pour ne perdre aucune modification. */}
-      <fieldset className="editor" disabled={saving}>
-        <div inert={saving}>
+      <fieldset className="editor" disabled={saveState.saving}>
+        <div inert={saveState.saving}>
           <div className="toolbar" role="group" aria-label="Outils">
             {toolButton("boundary", "Contour")}
             {toolButton("scale", "Échelle")}
             {toolButton("measure", "Mesurer")}
-            {draft.zones.map((zone, index) => (
-              <span key={zone.id} className="tool">
-                {toolButton(zone.id, `${ZONE_LABELS[zone.type]} ${index + 1}`)}
-                <button
-                  type="button"
-                  aria-label={`Supprimer ${ZONE_LABELS[zone.type]} ${index + 1}`}
-                  onClick={() => removeZone(zone.id)}
-                >
+            {objects.map(({ id, label }) => (
+              <span key={id} className="tool">
+                {toolButton(id, label)}
+                <button type="button" aria-label={`Supprimer ${label}`} onClick={() => remove(id)}>
                   ×
                 </button>
               </span>
             ))}
           </div>
           <div className="toolbar" role="group" aria-label="Ajouter une zone">
-            {(Object.keys(ZONE_LABELS) as ZoneType[]).map((type) => (
+            {ZONE_TYPES.map((type) => (
               <button key={type} type="button" onClick={() => addZone(type)}>
                 + {ZONE_LABELS[type]}
               </button>
             ))}
+            <button type="button" onClick={addStream}>
+              + Ruisseau
+            </button>
           </div>
+          {activeZone && (
+            <label>
+              Type de la zone
+              <select
+                value={activeZone.type}
+                onChange={(event) => {
+                  const type = event.target.value as ZoneType;
+                  edit((current) => ({
+                    ...current,
+                    zones: current.zones.map((zone) =>
+                      zone.id === tool ? { ...zone, type } : zone,
+                    ),
+                  }));
+                }}
+              >
+                {ZONE_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {ZONE_LABELS[type]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {activeStream && (
+            <label>
+              Largeur du ruisseau (m)
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={activeStream.width}
+                onChange={(event) => {
+                  const width = event.target.value;
+                  edit((current) => ({
+                    ...current,
+                    streams: current.streams.map((stream) =>
+                      stream.id === tool ? { ...stream, width } : stream,
+                    ),
+                  }));
+                }}
+              />
+            </label>
+          )}
           <PhotoCanvas
             photo={photo}
             src={photoUrl(project.id, photo)}
-            shapes={shapes}
-            activeId={tool}
+            handles={(shapes.find((shape) => shape.id === tool)?.points ?? []).map(
+              (point, index) => ({ id: String(index), point }),
+            )}
             onAdd={(point) => editPoints((points) => [...points, point])}
-            onMove={(index, point) =>
-              editPoints((points) => points.map((old, i) => (i === index ? point : old)))
+            onMove={(id, point) =>
+              editPoints((points) => points.map((old, i) => (String(i) === id ? point : old)))
             }
-          />
+          >
+            <Drawing shapes={shapes} />
+          </PhotoCanvas>
           {tool === "measure" && (
             <output className="measure-result">{describeMeasure(measure, draft)}</output>
           )}
@@ -266,24 +345,14 @@ export function PlanEditor({ project, onSaved }: Props) {
           </div>
           <div>
             {ready ? <PlanView parcel={plan.parcel} /> : <p className="next-step">{plan}</p>}
-            <div className="toolbar">
-              <button
-                type="button"
-                className="primary"
-                disabled={!ready || !dirty || saving}
-                onClick={save}
-              >
-                Enregistrer le plan
-              </button>
-              <span role="status">
-                {saving
-                  ? "Enregistrement…"
-                  : dirty
-                    ? "Modifications non enregistrées"
-                    : project.plan && "Plan enregistré"}
-              </span>
-            </div>
-            {error && <p role="alert">{error}</p>}
+            <SaveBar
+              label="Enregistrer le plan"
+              savedLabel="Plan enregistré"
+              state={saveState}
+              ready={ready}
+              saved={project.plan !== null}
+              onSave={() => ready && saveState.save(() => savePlan(project.id, plan))}
+            />
           </div>
         </div>
       </fieldset>

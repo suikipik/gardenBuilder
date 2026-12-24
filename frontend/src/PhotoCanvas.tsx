@@ -1,22 +1,25 @@
-import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Photo } from "./api";
 import type { Point } from "./geometry";
 import { type Hover, Loupe } from "./Loupe";
 
-export interface Shape {
+/** Croix que l'on peut glisser. */
+export interface Handle {
   id: string;
-  className: string;
-  points: Point[];
-  closed: boolean;
+  point: Point;
+  selected?: boolean;
 }
 
 interface Props {
   photo: Photo;
   src: string;
-  shapes: Shape[];
-  activeId: string;
+  cursor?: "crosshair" | "default";
+  handles: Handle[];
   onAdd: (point: Point) => void;
-  onMove: (index: number, point: Point) => void;
+  onMove: (id: string, point: Point) => void;
+  onSelect?: (id: string) => void;
+  /** Tracés superposés, en pixels de la photo ; repris dans la loupe. */
+  children: ReactNode;
 }
 
 const MAX_ZOOM = 16;
@@ -27,10 +30,19 @@ const TARGET = "M-1 0A1 1 0 1 1 1 0A1 1 0 1 1 -1 0ZM-1 0H1M0 -1V1";
 const PAN_THRESHOLD = 4;
 
 /**
- * Photo sur laquelle on trace : un clic ajoute un point, glisser un point actif le déplace,
+ * Photo sur laquelle on place des points : un clic en ajoute un, glisser une croix la déplace,
  * glisser ailleurs déplace la photo.
  */
-export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Props) {
+export function PhotoCanvas({
+  photo,
+  src,
+  cursor = "crosshair",
+  handles,
+  onAdd,
+  onMove,
+  onSelect,
+  children,
+}: Props) {
   const viewport = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -40,7 +52,6 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const panned = useRef(false);
 
-  const active = shapes.find((shape) => shape.id === activeId);
   const ratio = photo.width_px / photo.height_px;
   // Taille constante à l'écran quel que soit le zoom.
   const radius = Math.max(photo.width_px, photo.height_px) / 130 / zoom;
@@ -120,16 +131,11 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
     pan.current = null;
   }
 
-  function dragHandle(event: PointerEvent<SVGGElement>, index: number) {
+  function dragHandle(event: PointerEvent<SVGGElement>, id: string) {
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      onMove(index, toPhoto(event.clientX, event.clientY));
+      onMove(id, toPhoto(event.clientX, event.clientY));
     }
   }
-
-  const drawings = shapes.map(({ id, className, points, closed }) => {
-    const Tag = closed ? "polygon" : "polyline";
-    return <Tag key={id} className={className} points={points.join(" ")} />;
-  });
 
   return (
     <>
@@ -181,6 +187,7 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
             data-testid="photo-canvas"
             viewBox={`0 0 ${photo.width_px} ${photo.height_px}`}
             preserveAspectRatio="none"
+            style={{ cursor }}
             onPointerDown={startPan}
             onPointerMove={movePan}
             onPointerUp={endPan}
@@ -193,18 +200,19 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
               if (!panned.current) onAdd(toPhoto(event.clientX, event.clientY));
             }}
           >
-            {drawings}
-            {active?.points.map(([x, y], index) => (
+            {children}
+            {handles.map(({ id, point: [x, y], selected }) => (
               <g
-                key={index}
-                className="handle"
+                key={id}
+                className={selected ? "handle selected" : "handle"}
                 transform={`translate(${x} ${y}) scale(${radius})`}
                 onClick={(event) => event.stopPropagation()}
                 onPointerDown={(event) => {
                   event.stopPropagation();
                   event.currentTarget.setPointerCapture(event.pointerId);
+                  onSelect?.(id);
                 }}
-                onPointerMove={(event) => dragHandle(event, index)}
+                onPointerMove={(event) => dragHandle(event, id)}
               >
                 <path className="outline" d={TARGET} />
                 <path d={TARGET} />
@@ -215,7 +223,7 @@ export function PhotoCanvas({ photo, src, shapes, activeId, onAdd, onMove }: Pro
       </div>
       {hover && (
         <Loupe photo={photo} src={src} hover={hover}>
-          {drawings}
+          {children}
         </Loupe>
       )}
     </>

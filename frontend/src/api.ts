@@ -1,6 +1,47 @@
 import type { Calibration, Point } from "./geometry";
 
-export type ZoneType = "terrace" | "bed" | "lawn";
+export type ZoneType =
+  | "terrace"
+  | "bed"
+  | "lawn"
+  | "pond"
+  | "meadow"
+  | "scrub"
+  | "path"
+  | "woodland";
+
+export type PlantKind = "tree" | "shrub" | "groundcover";
+
+export interface Species {
+  id: string;
+  name: string;
+  latin_name: string | null;
+  kind: PlantKind;
+  default_height_m: number;
+  default_crown_diameter_m: number;
+}
+
+export interface Plant {
+  id: string;
+  species_id: string;
+  name: string;
+  position_m: Point;
+  height_m: number;
+  crown_diameter_m: number;
+  confidence: number;
+  source: "manual";
+}
+
+export interface InventoryInput {
+  schema_version: "1.0";
+  plants: Plant[];
+}
+
+export interface Watercourse {
+  id: string;
+  path: Point[];
+  width_m: number;
+}
 
 export interface Zone {
   id: string;
@@ -14,6 +55,7 @@ export interface ParcelInput {
   north_angle_deg: number;
   boundary: Point[];
   zones: Zone[];
+  watercourses: Watercourse[];
 }
 
 export interface PlanInput {
@@ -37,6 +79,7 @@ export interface ProjectSummary {
 export interface Project extends ProjectSummary {
   photo: Photo | null;
   plan: { calibration: Calibration; parcel: ParcelInput & { parcel_id: string } } | null;
+  inventory: InventoryInput;
 }
 
 function errorMessage(detail: unknown, status: number): string {
@@ -77,6 +120,11 @@ export const createProject = (name: string) =>
 
 export const savePlan = (id: string, plan: PlanInput) =>
   request<Project>(`/projects/${id}/plan`, json("PUT", plan));
+
+export const saveInventory = (id: string, inventory: InventoryInput) =>
+  request<Project>(`/projects/${id}/inventory`, json("PUT", inventory));
+
+export const listSpecies = (signal?: AbortSignal) => request<Species[]>("/species", { signal });
 
 export function uploadPhoto(id: string, file: File): Promise<Project> {
   const body = new FormData();

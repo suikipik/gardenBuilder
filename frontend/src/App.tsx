@@ -9,7 +9,15 @@ function subscribe(onChange: () => void) {
 
 export function App() {
   const hash = useSyncExternalStore(subscribe, () => window.location.hash);
-  const projectId = /^#\/projects\/([\w-]+)$/.exec(hash)?.[1];
+  const [, projectId, plants] = /^#\/projects\/([\w-]+)(\/plants)?$/.exec(hash) ?? [];
 
-  return <main>{projectId ? <ProjectPage key={projectId} id={projectId} /> : <HomePage />}</main>;
+  return (
+    <main>
+      {projectId ? (
+        <ProjectPage key={projectId} id={projectId} step={plants ? "plants" : "plan"} />
+      ) : (
+        <HomePage />
+      )}
+    </main>
+  );
 }

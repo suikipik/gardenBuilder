@@ -1,21 +1,27 @@
-import type { ParcelInput, ZoneType } from "./api";
-import { area, gridStep, type Point } from "./geometry";
-
-export const ZONE_LABELS: Record<ZoneType, string> = {
-  terrace: "Terrasse",
-  bed: "Massif",
-  lawn: "Pelouse",
-};
-
-const formatNumber = (value: number) =>
-  value.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+import type { ParcelInput, Plant, PlantKind } from "./api";
+import { area, gridStep, pathLength, type Point } from "./geometry";
+import { formatNumber, ZONE_LABELS } from "./labels";
 
 const ticks = (from: number, to: number, step: number) =>
   Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
 
+interface Props {
+  parcel: ParcelInput;
+  plants?: (Plant & { kind: PlantKind })[];
+  selectedId?: string;
+}
+
 /** Plan métrique. Le SVG utilise y vers le bas : les ordonnées sont inversées à l'affichage. */
-export function PlanView({ parcel }: { parcel: ParcelInput }) {
-  const points = [parcel.boundary, ...parcel.zones.map((zone) => zone.polygon)].flat();
+export function PlanView({ parcel, plants = [], selectedId }: Props) {
+  const points = [
+    ...parcel.boundary,
+    ...parcel.zones.flatMap((zone) => zone.polygon),
+    ...parcel.watercourses.flatMap((watercourse) => watercourse.path),
+    ...plants.flatMap(({ position_m: [x, y], crown_diameter_m: d }): Point[] => [
+      [x - d / 2, y - d / 2],
+      [x + d / 2, y + d / 2],
+    ]),
+  ];
   const xs = points.map(([x]) => x);
   const ys = points.map(([, y]) => y);
   const extent = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
@@ -62,6 +68,27 @@ export function PlanView({ parcel }: { parcel: ParcelInput }) {
             <title>{ZONE_LABELS[zone.type]}</title>
           </polygon>
         ))}
+        {parcel.watercourses.map((watercourse) => (
+          <polyline
+            key={watercourse.id}
+            className="stream"
+            points={path(watercourse.path)}
+            style={{ strokeWidth: watercourse.width_m, vectorEffect: "none" }}
+          >
+            <title>Ruisseau</title>
+          </polyline>
+        ))}
+        {plants.map((plant) => (
+          <circle
+            key={plant.id}
+            className={`crown ${plant.kind}${plant.id === selectedId ? " selected" : ""}`}
+            cx={plant.position_m[0]}
+            cy={-plant.position_m[1]}
+            r={plant.crown_diameter_m / 2}
+          >
+            <title>{plant.name}</title>
+          </circle>
+        ))}
         <g
           className="north"
           transform={`translate(${maxX + margin / 2} ${-maxY - margin / 2}) rotate(${parcel.north_angle_deg}) scale(${unit})`}
@@ -73,15 +100,18 @@ export function PlanView({ parcel }: { parcel: ParcelInput }) {
         Surface : {formatNumber(area(parcel.boundary))} m². Grille en mètres, un carreau ={" "}
         {label(step)} m. La flèche indique le nord.
       </figcaption>
-      {parcel.zones.length > 0 && (
-        <ul className="legend">
-          {parcel.zones.map((zone) => (
-            <li key={zone.id} className={zone.type}>
-              {ZONE_LABELS[zone.type]} : {formatNumber(area(zone.polygon))} m²
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="legend">
+        {parcel.zones.map((zone) => (
+          <li key={zone.id} className={zone.type}>
+            {ZONE_LABELS[zone.type]} : {formatNumber(area(zone.polygon))} m²
+          </li>
+        ))}
+        {parcel.watercourses.map((watercourse) => (
+          <li key={watercourse.id} className="stream">
+            Ruisseau : {formatNumber(pathLength(watercourse.path))} m de long
+          </li>
+        ))}
+      </ul>
     </figure>
   );
 }

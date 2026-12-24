@@ -1,8 +1,14 @@
 import { type ChangeEvent, useEffect, useState } from "react";
 import { getProject, type Project, uploadPhoto } from "./api";
+import { InventoryEditor } from "./InventoryEditor";
 import { PlanEditor } from "./PlanEditor";
 
-export function ProjectPage({ id }: { id: string }) {
+interface Props {
+  id: string;
+  step: "plan" | "plants";
+}
+
+export function ProjectPage({ id, step }: Props) {
   const [project, setProject] = useState<Project>();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -41,6 +47,16 @@ export function ProjectPage({ id }: { id: string }) {
       {project && <h1>{project.name}</h1>}
       {error && <p role="alert">{error}</p>}
       {!project && !error && <p>Chargement…</p>}
+      {project?.plan && (
+        <nav className="toolbar" aria-label="Étapes">
+          <a href={`#/projects/${id}`} aria-current={step === "plan" ? "step" : undefined}>
+            1. Plan
+          </a>
+          <a href={`#/projects/${id}/plants`} aria-current={step === "plants" ? "step" : undefined}>
+            2. Plantes
+          </a>
+        </nav>
+      )}
       {project && !project.plan && (
         <section>
           <label>
@@ -61,7 +77,15 @@ export function ProjectPage({ id }: { id: string }) {
       )}
       {/* La clé repart d'un brouillon vide si la photo change : les pixels ne correspondent plus. */}
       {project?.photo && (
-        <PlanEditor key={project.photo.id} project={project} onSaved={setProject} />
+        <div key={project.photo.id} hidden={project.plan !== null && step !== "plan"}>
+          <PlanEditor project={project} onSaved={setProject} />
+        </div>
+      )}
+      {/* Les deux étapes restent montées : changer d'étape ne perd aucune saisie. */}
+      {project?.plan && (
+        <div hidden={step !== "plants"}>
+          <InventoryEditor project={project} onSaved={setProject} />
+        </div>
       )}
     </>
   );

@@ -49,6 +49,10 @@ export function area(points: Point[]): number {
   return Math.abs(sum) / 2;
 }
 
+export function pathLength(points: Point[]): number {
+  return points.slice(1).reduce((sum, point, i) => sum + distance(points[i]!, point), 0);
+}
+
 /** Pas de grille « rond » (1, 2 ou 5 × 10ⁿ) donnant au plus `maxLines` intervalles. */
 export function gridStep(extent: number, maxLines = 12): number {
   const raw = extent / maxLines;

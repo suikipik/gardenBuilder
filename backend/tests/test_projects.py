@@ -1,53 +1,12 @@
 from copy import deepcopy
-from io import BytesIO
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
 
 from app import photos
 from app.main import create_app
-
-PLAN = {
-    "calibration": {
-        "point_a_px": [80, 540],
-        "point_b_px": [720, 540],
-        "distance_m": 8,
-        "origin_px": [80, 540],
-    },
-    "parcel": {
-        "schema_version": "1.0",
-        "units": "m",
-        "north_angle_deg": 30,
-        "boundary": [[0, 0], [8, 0], [8, 6], [0, 6]],
-        "zones": [{"id": "zone-1", "type": "lawn", "polygon": [[0, 0], [4, 0], [4, 3], [0, 3]]}],
-    },
-}
-
-
-def image_bytes(image_format: str = "PNG", orientation: int | None = None) -> bytes:
-    image, buffer = Image.new("RGB", (40, 30), "green"), BytesIO()
-    exif = Image.Exif()
-    if orientation:
-        exif[0x0112] = orientation
-    image.save(buffer, image_format, exif=exif)
-    return buffer.getvalue()
-
-
-def upload(client: TestClient, project_id: str, content: bytes):
-    return client.put(f"/api/projects/{project_id}/photo", files={"file": ("photo", content)})
-
-
-@pytest.fixture
-def project_id(client: TestClient) -> str:
-    return client.post("/api/projects", json={"name": "Mon jardin"}).json()["id"]
-
-
-@pytest.fixture
-def photo_project_id(client: TestClient, project_id: str) -> str:
-    assert upload(client, project_id, image_bytes()).status_code == 200
-    return project_id
+from tests.helpers import PLAN, image_bytes, upload
 
 
 def test_create_and_list_projects(client: TestClient) -> None:
@@ -147,10 +106,11 @@ def test_plan_survives_restart(client: TestClient, photo_project_id: str, tmp_pa
         (("parcel", "units"), "cm"),
         (("parcel", "schema_version"), "2.0"),
         (("parcel", "zones"), PLAN["parcel"]["zones"] * 2),
-        (
-            ("parcel", "zones"),
-            [{"id": "z", "type": "bed", "polygon": [[20, 20], [21, 20], [21, 21]]}],
-        ),
+        (("parcel", "zones"), [{"id": "z", "type": "lake", "polygon": [[0, 0], [1, 0], [1, 1]]}]),
+        (("parcel", "watercourses"), [{"id": "s", "path": [[0, 1]], "width_m": 1}]),
+        (("parcel", "watercourses"), [{"id": "s", "path": [[0, 1], [0, 1]], "width_m": 1}]),
+        (("parcel", "watercourses"), [{"id": "s", "path": [[0, 1], [1, 1]], "width_m": 0}]),
+        (("parcel", "watercourses"), [{"id": "zone-1", "path": [[0, 1], [1, 1]], "width_m": 1}]),
         (("calibration", "distance_m"), 0),
         (("calibration", "point_b_px"), [80, 540]),
     ],
@@ -163,3 +123,11 @@ def test_invalid_plan_is_rejected(
 
     assert client.put(f"/api/projects/{photo_project_id}/plan", json=plan).status_code == 422
     assert client.get(f"/api/projects/{photo_project_id}").json()["plan"] is None
+
+
+def test_zone_may_lie_outside_the_parcel(client: TestClient, photo_project_id: str) -> None:
+    plan = deepcopy(PLAN)
+    woodland = {"id": "z", "type": "woodland", "polygon": [[-20, 0], [-1, 0], [-1, 9]]}
+    plan["parcel"]["zones"] = [woodland]
+
+    assert client.put(f"/api/projects/{photo_project_id}/plan", json=plan).status_code == 200

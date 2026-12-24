@@ -9,6 +9,15 @@
   --terrace: #c98a5b;
   --bed: #b0568f;
   --lawn: #5fa84f;
+  --pond: #2f6fd0;
+  --meadow: #b9b04a;
+  --scrub: #8a6a4a;
+  --path: #b7b7a8;
+  --woodland: #2f5d3a;
+  --stream: #3fa7e0;
+  --tree: #1f7a3d;
+  --shrub: #d2781e;
+  --groundcover: #7a4fb0;
 }
 
 main {
@@ -22,7 +31,8 @@ a {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   padding: 0.35rem 0.7rem;
 }
@@ -111,7 +121,8 @@ figcaption {
 
 svg polygon,
 svg polyline,
-svg line {
+svg line,
+svg circle {
   vector-effect: non-scaling-stroke;
 }
 
@@ -164,6 +175,64 @@ svg line {
   stroke: var(--lawn);
 }
 
+.zone.pond {
+  fill: var(--pond);
+  stroke: var(--pond);
+}
+
+.zone.meadow {
+  fill: var(--meadow);
+  stroke: var(--meadow);
+}
+
+.zone.scrub {
+  fill: var(--scrub);
+  stroke: var(--scrub);
+}
+
+.zone.path {
+  fill: var(--path);
+  stroke: var(--path);
+}
+
+.zone.woodland {
+  fill: var(--woodland);
+  stroke: var(--woodland);
+}
+
+.stream {
+  fill: none;
+  stroke: var(--stream);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.crown.tree {
+  fill: var(--tree);
+  stroke: var(--tree);
+}
+
+.crown.shrub {
+  fill: var(--shrub);
+  stroke: var(--shrub);
+}
+
+.crown.groundcover {
+  fill: var(--groundcover);
+  stroke: var(--groundcover);
+}
+
+.crown {
+  fill-opacity: 0.4;
+  stroke-width: 1.5;
+}
+
+.crown.selected {
+  fill-opacity: 0.65;
+  stroke-width: 3;
+}
+
 .handle {
   cursor: grab;
   touch-action: none;
@@ -182,6 +251,10 @@ svg line {
 .crosshair .outline {
   stroke: rgb(0 0 0 / 0.75);
   stroke-width: 3.5;
+}
+
+.handle.selected path:not(.outline) {
+  stroke: #ffd400;
 }
 
 .loupe {
@@ -248,4 +321,55 @@ svg line {
 
 .legend .lawn {
   border-color: var(--lawn);
+}
+
+.legend .pond {
+  border-color: var(--pond);
+}
+
+.legend .meadow {
+  border-color: var(--meadow);
+}
+
+.legend .scrub {
+  border-color: var(--scrub);
+}
+
+.legend .path {
+  border-color: var(--path);
+}
+
+.legend .woodland {
+  border-color: var(--woodland);
+}
+
+.legend .stream {
+  border-color: var(--stream);
+}
+
+nav a {
+  padding: 0.35rem 0.7rem;
+}
+
+nav a[aria-current] {
+  border-bottom: 3px solid var(--accent);
+  font-weight: 600;
+}
+
+.card {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1rem;
+}
+
+.inventory {
+  list-style: none;
+  padding: 0;
+}
+
+.inventory li {
+  margin-block: 0.4rem;
 }

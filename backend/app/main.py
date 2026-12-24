@@ -6,11 +6,12 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-from app.models import PlanInput, Project, ProjectInput, ProjectSummary
+from app.catalog import CATALOG, Species
+from app.models import Inventory, PlanInput, Project, ProjectInput, ProjectSummary
 from app.photos import MAX_PHOTO_BYTES, InvalidPhotoError, inspect_photo
 from app.store import ConflictError, NotFoundError, Store
 
-API_VERSION = "0.2.0"
+API_VERSION = "0.3.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -64,5 +65,13 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     @app.put("/api/projects/{project_id}/plan")
     def put_plan(project_id: str, plan: PlanInput) -> Project:
         return store.set_plan(project_id, plan)
+
+    @app.put("/api/projects/{project_id}/inventory")
+    def put_inventory(project_id: str, inventory: Inventory) -> Project:
+        return store.set_inventory(project_id, inventory)
+
+    @app.get("/api/species")
+    def list_species() -> list[Species]:
+        return CATALOG
 
     return app

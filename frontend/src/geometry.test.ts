@@ -5,6 +5,7 @@ import {
   type Calibration,
   gridStep,
   metersPerPixel,
+  pathLength,
   type Point,
   toMeters,
   toPixels,
@@ -42,6 +43,11 @@ describe("mesures", () => {
   it("calcule la surface quel que soit le sens du tracé", () => {
     expect(area(square)).toBe(48);
     expect(area([...square].reverse())).toBe(48);
+  });
+
+  it("additionne les segments d'une ligne", () => {
+    expect(pathLength([[0, 0], [3, 4], [3, 10]])).toBe(11);
+    expect(pathLength([[1, 1]])).toBe(0);
   });
 
   it("place l'origine en bas à gauche de la photo", () => {
