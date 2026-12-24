@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { HomePage } from "./HomePage";
-import { ProjectPage } from "./ProjectPage";
+import { ProjectPage, type Step } from "./ProjectPage";
 
 function subscribe(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -9,12 +9,13 @@ function subscribe(onChange: () => void) {
 
 export function App() {
   const hash = useSyncExternalStore(subscribe, () => window.location.hash);
-  const [, projectId, plants] = /^#\/projects\/([\w-]+)(\/plants)?$/.exec(hash) ?? [];
+  const [, projectId, step = "plan"] =
+    /^#\/projects\/([\w-]+)(?:\/(plants|simulation))?$/.exec(hash) ?? [];
 
   return (
     <main>
       {projectId ? (
-        <ProjectPage key={projectId} id={projectId} step={plants ? "plants" : "plan"} />
+        <ProjectPage key={projectId} id={projectId} step={step as Step} />
       ) : (
         <HomePage />
       )}

@@ -2,10 +2,13 @@ import { type ChangeEvent, useEffect, useState } from "react";
 import { getProject, type Project, uploadPhoto } from "./api";
 import { InventoryEditor } from "./InventoryEditor";
 import { PlanEditor } from "./PlanEditor";
+import { SimulationView } from "./SimulationView";
+
+export type Step = "plan" | "plants" | "simulation";
 
 interface Props {
   id: string;
-  step: "plan" | "plants";
+  step: Step;
 }
 
 export function ProjectPage({ id, step }: Props) {
@@ -55,6 +58,12 @@ export function ProjectPage({ id, step }: Props) {
           <a href={`#/projects/${id}/plants`} aria-current={step === "plants" ? "step" : undefined}>
             2. Plantes
           </a>
+          <a
+            href={`#/projects/${id}/simulation`}
+            aria-current={step === "simulation" ? "step" : undefined}
+          >
+            3. Évolution
+          </a>
         </nav>
       )}
       {project && !project.plan && (
@@ -81,12 +90,13 @@ export function ProjectPage({ id, step }: Props) {
           <PlanEditor project={project} onSaved={setProject} />
         </div>
       )}
-      {/* Les deux étapes restent montées : changer d'étape ne perd aucune saisie. */}
+      {/* Les étapes de saisie restent montées : changer d'étape ne perd aucune saisie. */}
       {project?.plan && (
         <div hidden={step !== "plants"}>
           <InventoryEditor project={project} onSaved={setProject} />
         </div>
       )}
+      {project?.plan && step === "simulation" && <SimulationView project={project} />}
     </>
   );
 }

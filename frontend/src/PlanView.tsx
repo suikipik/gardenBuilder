@@ -6,9 +6,22 @@ import { formatNumber, KIND_LABEL, letter, ZONE_LABELS } from "./labels";
 const ticks = (from: number, to: number, step: number) =>
   Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
 
+/** Coins du carré qui entoure une couronne. */
+export function crownBounds({
+  position_m: [x, y],
+  crown_diameter_m: d,
+}: Pick<Plant, "position_m" | "crown_diameter_m">): Point[] {
+  return [
+    [x - d / 2, y - d / 2],
+    [x + d / 2, y + d / 2],
+  ];
+}
+
 interface Props {
   parcel: ParcelInput;
-  plants?: (Plant & { kind: PlantKind })[];
+  plants?: (Plant & { kind: PlantKind; shadow_offset_m?: Point })[];
+  /** Points à garder dans le cadre, pour comparer plusieurs états à la même échelle. */
+  frame?: Point[];
   /** Plantes à faire ressortir : sélectionnée ou survolée. */
   highlightedIds?: (string | undefined)[];
   /** Cadre sur la parcelle et les plantes ; les zones qui débordent sont coupées. */
@@ -21,6 +34,7 @@ interface Props {
 export function PlanView({
   parcel,
   plants = [],
+  frame = [],
   highlightedIds = [],
   focusParcel = false,
   onSelect,
@@ -36,10 +50,8 @@ export function PlanView({
   const points = [
     ...parcel.boundary,
     ...surroundings,
-    ...plants.flatMap(({ position_m: [x, y], crown_diameter_m: d }): Point[] => [
-      [x - d / 2, y - d / 2],
-      [x + d / 2, y + d / 2],
-    ]),
+    ...frame,
+    ...plants.flatMap(crownBounds),
   ];
   const xs = points.map(([x]) => x);
   const ys = points.map(([, y]) => y);
@@ -108,6 +120,21 @@ export function PlanView({
               <title>Ruisseau</title>
             </polyline>
           ))}
+          <g className="shadows">
+            {plants.map(
+              ({ id, position_m: [x, y], crown_diameter_m, shadow_offset_m: offset }) =>
+                offset && (
+                  <line
+                    key={id}
+                    x1={x}
+                    y1={-y}
+                    x2={x + offset[0]}
+                    y2={-y - offset[1]}
+                    style={{ strokeWidth: crown_diameter_m, vectorEffect: "none" }}
+                  />
+                ),
+            )}
+          </g>
         </g>
         {parcel.zones.map((zone, index) => {
           const [x, y] = centroid(zone.polygon);
@@ -189,6 +216,7 @@ export function PlanView({
             {KIND_LABEL[kind]}
           </li>
         ))}
+        {plants.some((plant) => plant.shadow_offset_m) && <li className="shadow">Ombre indicative</li>}
         {parcel.zones.map((zone, index) => (
           <li key={zone.id} className={zone.type}>
             {letter(index)}. {ZONE_LABELS[zone.type]} : {formatNumber(area(zone.polygon))} m²

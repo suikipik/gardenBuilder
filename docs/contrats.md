@@ -24,7 +24,25 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - L'inventaire exige un plan enregistré et se sauvegarde séparément.
 - Quand la calibration change, l'API recalcule la position des plantes pour qu'elles restent sur le même pixel de la photo. Les hauteurs et couronnes, saisies en mètres, ne changent pas. C'est la seule conversion de pixels faite hors de l'interface.
 
+## Simulation (`schema_version` 1.0)
+
+`POST /api/projects/{id}/simulations` calcule et enregistre, `GET …/simulations/latest` relit la dernière.
+
+- Un résultat est immuable. Il porte `engine_version`, `input_revision` (la `revision` du projet) et une copie de la parcelle et de l'inventaire utilisés : il reste lisible quand le jardin change ensuite.
+- `parameters` : `sun_azimuth_deg` (direction du soleil, sens horaire depuis le nord) et `sun_elevation_deg` (10 à 90).
+- `states` : un état pour 0 (aujourd'hui), 1, 5 et 10 ans, avec les plantes, `metrics` et `alerts`.
+- **Croissance** : `adulte - (adulte - actuel) × (1 - taux)^années`, pour la hauteur et la couronne. Une plante déjà plus grande que la taille adulte du catalogue ne change pas.
+- **Ombre** : la couronne au sol étirée le long de `shadow_offset_m`, de longueur `hauteur / tan(élévation)`.
+- **Surfaces** : union des couronnes ou des ombres, limitée à la parcelle.
+- **Alertes** (`distance_m` dépend du code) :
+  - `CROWN_OVERLAP` : profondeur du recouvrement. `warning`, ou `info` si l'une des deux plantes est un couvert (`groundcover`). `conflict_count` compte toutes ces paires.
+  - `CROWNS_TOO_CLOSE` : moins de 0,5 m entre deux couronnes, hors couverts.
+  - `OUT_OF_PARCEL` : dépassement de la couronne d'une plante située dans la parcelle.
+- Changer une formule, un seuil ou une croissance du catalogue impose d'incrémenter `ENGINE_VERSION` (`backend/app/simulation.py`).
+
 ## Limites connues
 
+- Les tailles adultes et les taux de croissance sont des ordres de grandeur, non calés sur des mesures. Sol, eau, climat, taille et concurrence sont ignorés.
+- Une zone dessinée (boisement, massif) ne pousse pas et ne fait pas d'ombre : seules les plantes de l'inventaire comptent.
 - L'échelle est uniforme : la perspective n'est pas corrigée, donc une photo oblique donne des mesures fausses.
 - Les identifications sont saisies à la main ; `confidence` ne vaut que ce que vaut l'observation.

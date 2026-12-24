@@ -7,11 +7,19 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from app.catalog import CATALOG, Species
-from app.models import Inventory, PlanInput, Project, ProjectInput, ProjectSummary
+from app.models import (
+    Inventory,
+    PlanInput,
+    Project,
+    ProjectInput,
+    ProjectSummary,
+    Simulation,
+    SimulationInput,
+)
 from app.photos import MAX_PHOTO_BYTES, InvalidPhotoError, inspect_photo
 from app.store import ConflictError, NotFoundError, Store
 
-API_VERSION = "0.3.0"
+API_VERSION = "0.4.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -69,6 +77,14 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     @app.put("/api/projects/{project_id}/inventory")
     def put_inventory(project_id: str, inventory: Inventory) -> Project:
         return store.set_inventory(project_id, inventory)
+
+    @app.post("/api/projects/{project_id}/simulations", status_code=201)
+    def create_simulation(project_id: str, simulation: SimulationInput) -> Simulation:
+        return store.create_simulation(project_id, simulation.parameters)
+
+    @app.get("/api/projects/{project_id}/simulations/latest")
+    def get_latest_simulation(project_id: str) -> Simulation | None:
+        return store.latest_simulation(project_id)
 
     @app.get("/api/species")
     def list_species() -> list[Species]:

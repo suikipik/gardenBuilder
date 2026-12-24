@@ -16,7 +16,10 @@ from app.models import (
     PlanInput,
     Project,
     ProjectSummary,
+    Simulation,
+    SimulationParameters,
 )
+from app.simulation import simulate
 
 
 class NotFoundError(Exception):
@@ -66,6 +69,15 @@ class Store:
             columns = {row["name"] for row in db.execute("PRAGMA table_info(projects)")}
             if "inventory" not in columns:
                 db.execute("ALTER TABLE projects ADD COLUMN inventory TEXT")
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS simulations (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL REFERENCES projects (id),
+                    data TEXT NOT NULL
+                )
+                """
+            )
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
@@ -184,3 +196,36 @@ class Store:
             self._touch(project)
             self._save(db, project)
         return project
+
+    def create_simulation(self, project_id: str, parameters: SimulationParameters) -> Simulation:
+        # Le calcul se fait hors transaction, sur une copie du projet à une révision donnée.
+        project = self.get(project_id)
+        if project.plan is None or not project.inventory.plants:
+            raise ConflictError("Enregistrez au moins une plante avant de simuler.")
+        parcel, inventory = project.plan.parcel, project.inventory
+        result = simulate(parcel, inventory, parameters)
+        simulation = Simulation(
+            simulation_id=str(uuid4()),
+            project_id=project.id,
+            input_revision=project.revision,
+            created_at=datetime.now(UTC),
+            parameters=parameters,
+            parcel=parcel,
+            inventory=inventory,
+            **result.model_dump(),
+        )
+        with self._transaction() as db:
+            db.execute(
+                "INSERT INTO simulations (project_id, data) VALUES (?, ?)",
+                (project.id, simulation.model_dump_json()),
+            )
+        return simulation
+
+    def latest_simulation(self, project_id: str) -> Simulation | None:
+        with self._transaction() as db:
+            self._load(db, project_id)
+            row = db.execute(
+                "SELECT data FROM simulations WHERE project_id = ? ORDER BY sequence DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
+        return Simulation.model_validate_json(row["data"]) if row else None
