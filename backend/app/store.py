@@ -1,21 +1,25 @@
 """Persistance locale : SQLite pour les données, système de fichiers pour les photos."""
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 from app.models import (
+    MAX_PLANTS,
     Calibration,
     Inventory,
     Parcel,
     Photo,
     Plan,
     PlanInput,
+    Plant,
     Project,
     ProjectSummary,
+    Scenario,
+    ScenarioInput,
     Simulation,
     SimulationParameters,
 )
@@ -30,19 +34,52 @@ class ConflictError(Exception):
     pass
 
 
-def _recalibrate(inventory: Inventory, old: Calibration, new: Calibration) -> None:
+def _recalibrate(plants: Iterable[Plant], old: Calibration, new: Calibration) -> None:
     """Garde chaque plante sur le même pixel de la photo quand l'échelle est corrigée.
 
     Les hauteurs et couronnes, saisies directement en mètres, ne changent pas.
     """
     old_scale, new_scale = old.meters_per_pixel, new.meters_per_pixel
-    for plant in inventory.plants:
+    for plant in plants:
         x_px = old.origin_px[0] + plant.position_m[0] / old_scale
         y_px = old.origin_px[1] - plant.position_m[1] / old_scale
         plant.position_m = (
             round((x_px - new.origin_px[0]) * new_scale, 4),
             round((new.origin_px[1] - y_px) * new_scale, 4),
         )
+
+
+def _simulate(
+    project: Project, inventory: Inventory, parameters: SimulationParameters
+) -> Simulation:
+    """Simule un inventaire sur la parcelle du projet, sans rien enregistrer."""
+    if project.plan is None or not project.inventory.plants:
+        raise ConflictError("Enregistrez au moins une plante avant de simuler.")
+    parcel = project.plan.parcel
+    return Simulation(
+        simulation_id=str(uuid4()),
+        project_id=project.id,
+        input_revision=project.revision,
+        created_at=datetime.now(UTC),
+        parameters=parameters,
+        parcel=parcel,
+        inventory=inventory,
+        **simulate(parcel, inventory, parameters).model_dump(),
+    )
+
+
+def _run_scenario(project: Project, scenario: ScenarioInput) -> dict[str, Simulation]:
+    """Calcule la référence et la variante. L'inventaire du projet n'est que lu."""
+    plants = project.inventory.plants
+    if any(plant.id == scenario.candidate.id for plant in plants):
+        raise ConflictError("La plante candidate est déjà dans l'inventaire.")
+    if len(plants) >= MAX_PLANTS:
+        raise ConflictError("L'inventaire est plein : impossible d'y ajouter une candidate.")
+    variant = Inventory(plants=[*plants, scenario.candidate])
+    return {
+        "reference": _simulate(project, project.inventory, scenario.parameters),
+        "variant": _simulate(project, variant, scenario.parameters),
+    }
 
 
 class Store:
@@ -73,6 +110,16 @@ class Store:
                 """
                 CREATE TABLE IF NOT EXISTS simulations (
                     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id TEXT NOT NULL REFERENCES projects (id),
+                    data TEXT NOT NULL
+                )
+                """
+            )
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS scenarios (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    scenario_id TEXT NOT NULL UNIQUE,
                     project_id TEXT NOT NULL REFERENCES projects (id),
                     data TEXT NOT NULL
                 )
@@ -181,7 +228,12 @@ class Store:
             # Une seule parcelle par projet dans le POC : son identifiant en découle.
             parcel = Parcel(parcel_id=f"parcel-{project.id}", **plan.parcel.model_dump())
             if project.plan and project.plan.calibration != plan.calibration:
-                _recalibrate(project.inventory, project.plan.calibration, plan.calibration)
+                old, new = project.plan.calibration, plan.calibration
+                _recalibrate(project.inventory.plants, old, new)
+                # Les simulations déjà calculées, elles, ne changent pas.
+                for scenario in self._load_scenarios(db, project_id):
+                    _recalibrate([scenario.candidate], old, new)
+                    self._save_scenario(db, scenario)
             project.plan = Plan(calibration=plan.calibration, parcel=parcel)
             self._touch(project)
             self._save(db, project)
@@ -200,20 +252,7 @@ class Store:
     def create_simulation(self, project_id: str, parameters: SimulationParameters) -> Simulation:
         # Le calcul se fait hors transaction, sur une copie du projet à une révision donnée.
         project = self.get(project_id)
-        if project.plan is None or not project.inventory.plants:
-            raise ConflictError("Enregistrez au moins une plante avant de simuler.")
-        parcel, inventory = project.plan.parcel, project.inventory
-        result = simulate(parcel, inventory, parameters)
-        simulation = Simulation(
-            simulation_id=str(uuid4()),
-            project_id=project.id,
-            input_revision=project.revision,
-            created_at=datetime.now(UTC),
-            parameters=parameters,
-            parcel=parcel,
-            inventory=inventory,
-            **result.model_dump(),
-        )
+        simulation = _simulate(project, project.inventory, parameters)
         with self._transaction() as db:
             db.execute(
                 "INSERT INTO simulations (project_id, data) VALUES (?, ?)",
@@ -229,3 +268,55 @@ class Store:
                 (project_id,),
             ).fetchone()
         return Simulation.model_validate_json(row["data"]) if row else None
+
+    @staticmethod
+    def _load_scenarios(db: sqlite3.Connection, project_id: str) -> tuple[Scenario, ...]:
+        rows = db.execute(
+            "SELECT data FROM scenarios WHERE project_id = ? ORDER BY sequence", (project_id,)
+        ).fetchall()
+        return tuple(Scenario.model_validate_json(row["data"]) for row in rows)
+
+    @staticmethod
+    def _save_scenario(db: sqlite3.Connection, scenario: Scenario) -> None:
+        db.execute(
+            "UPDATE scenarios SET data = ? WHERE scenario_id = ?",
+            (scenario.model_dump_json(), scenario.scenario_id),
+        )
+
+    def scenarios(self, project_id: str) -> tuple[Scenario, ...]:
+        with self._transaction() as db:
+            self._load(db, project_id)
+            return self._load_scenarios(db, project_id)
+
+    def create_scenario(self, project_id: str, definition: ScenarioInput) -> Scenario:
+        with self._transaction() as db:
+            project = self._load(db, project_id)
+            scenario = Scenario(
+                **dict(definition),
+                scenario_id=str(uuid4()),
+                project_id=project.id,
+                created_at=datetime.now(UTC),
+                **_run_scenario(project, definition),
+            )
+            db.execute(
+                "INSERT INTO scenarios (scenario_id, project_id, data) VALUES (?, ?, ?)",
+                (scenario.scenario_id, project.id, scenario.model_dump_json()),
+            )
+        return scenario
+
+    def update_scenario(
+        self, project_id: str, scenario_id: str, definition: ScenarioInput
+    ) -> Scenario:
+        """Relance un scénario, modifié ou non, sur l'état actuel du jardin."""
+        with self._transaction() as db:
+            project = self._load(db, project_id)
+            for previous in self._load_scenarios(db, project_id):
+                if previous.scenario_id == scenario_id:
+                    break
+            else:
+                raise NotFoundError("Scénario introuvable.")
+            scenario = previous.model_copy(
+                update={**dict(definition), **_run_scenario(project, definition)}
+            )
+            self._save_scenario(db, scenario)
+        return scenario

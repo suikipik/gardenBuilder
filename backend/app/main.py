@@ -13,13 +13,15 @@ from app.models import (
     Project,
     ProjectInput,
     ProjectSummary,
+    Scenario,
+    ScenarioInput,
     Simulation,
     SimulationInput,
 )
 from app.photos import MAX_PHOTO_BYTES, InvalidPhotoError, inspect_photo
 from app.store import ConflictError, NotFoundError, Store
 
-API_VERSION = "0.4.0"
+API_VERSION = "0.5.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -85,6 +87,18 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     @app.get("/api/projects/{project_id}/simulations/latest")
     def get_latest_simulation(project_id: str) -> Simulation | None:
         return store.latest_simulation(project_id)
+
+    @app.get("/api/projects/{project_id}/scenarios")
+    def list_scenarios(project_id: str) -> list[Scenario]:
+        return list(store.scenarios(project_id))
+
+    @app.post("/api/projects/{project_id}/scenarios", status_code=201)
+    def create_scenario(project_id: str, scenario: ScenarioInput) -> Scenario:
+        return store.create_scenario(project_id, scenario)
+
+    @app.put("/api/projects/{project_id}/scenarios/{scenario_id}")
+    def put_scenario(project_id: str, scenario_id: str, scenario: ScenarioInput) -> Scenario:
+        return store.update_scenario(project_id, scenario_id, scenario)
 
     @app.get("/api/species")
     def list_species() -> list[Species]:

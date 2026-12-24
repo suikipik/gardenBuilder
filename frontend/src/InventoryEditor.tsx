@@ -10,10 +10,11 @@ import {
 } from "./api";
 import { Drawing } from "./Drawing";
 import { metersPerPixel, type Point, toMeters, toPixels } from "./geometry";
-import { formatNumber, KIND_LABELS } from "./labels";
+import { formatNumber } from "./labels";
 import { PhotoCanvas } from "./PhotoCanvas";
 import { PlanView } from "./PlanView";
 import { SaveBar } from "./SaveBar";
+import { SpeciesOptions } from "./SpeciesOptions";
 import { useSave } from "./useSave";
 
 /** Plante en cours d'édition. Placée en pixels : elle suit la photo si l'échelle est corrigée. */
@@ -40,7 +41,7 @@ function toDrafts({ plan, inventory }: Project): PlantDraft[] {
   }));
 }
 
-const within = (value: string, max: number) => Number(value) > 0 && Number(value) <= max;
+export const within = (value: string, max: number) => Number(value) > 0 && Number(value) <= max;
 
 /** Renvoie ce qui manque à une plante, ou une chaîne vide si elle est complète. */
 function problem(plant: PlantDraft): string {
@@ -138,17 +139,7 @@ export function InventoryEditor({ project, onSaved }: Props) {
     saveState.markDirty();
   }
 
-  const speciesOptions = (Object.keys(KIND_LABELS) as PlantKind[]).map((kind) => (
-    <optgroup key={kind} label={KIND_LABELS[kind]}>
-      {catalog
-        .filter((species) => species.kind === kind)
-        .map((species) => (
-          <option key={species.id} value={species.id}>
-            {species.name}
-          </option>
-        ))}
-    </optgroup>
-  ));
+  const speciesOptions = <SpeciesOptions catalog={catalog} />;
 
   const pixels = (points: Point[]) => points.map((point) => toPixels(point, calibration));
 
