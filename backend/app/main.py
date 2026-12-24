@@ -1,11 +1,17 @@
+import os
+from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
-API_VERSION = "0.1.0"
+from app.models import PlanInput, Project, ProjectInput, ProjectSummary
+from app.photos import MAX_PHOTO_BYTES, InvalidPhotoError, inspect_photo
+from app.store import ConflictError, NotFoundError, Store
 
-app = FastAPI(title="Garden Builder API", version=API_VERSION)
+API_VERSION = "0.2.0"
+DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
 class Health(BaseModel):
@@ -13,6 +19,50 @@ class Health(BaseModel):
     version: str
 
 
-@app.get("/api/health")
-def health() -> Health:
-    return Health(status="ok", version=API_VERSION)
+def create_app(data_dir: Path | None = None) -> FastAPI:
+    store = Store(data_dir or Path(os.environ.get("GARDEN_DATA_DIR") or DEFAULT_DATA_DIR))
+    app = FastAPI(title="Garden Builder API", version=API_VERSION)
+
+    def error_handler(status_code: int):
+        def handle(_: Request, error: Exception) -> JSONResponse:
+            return JSONResponse({"detail": str(error)}, status_code=status_code)
+
+        return handle
+
+    app.add_exception_handler(NotFoundError, error_handler(404))
+    app.add_exception_handler(ConflictError, error_handler(409))
+    app.add_exception_handler(InvalidPhotoError, error_handler(422))
+
+    @app.get("/api/health")
+    def health() -> Health:
+        return Health(status="ok", version=API_VERSION)
+
+    @app.post("/api/projects", status_code=201)
+    def create_project(project: ProjectInput) -> Project:
+        return store.create(project.name)
+
+    @app.get("/api/projects")
+    def list_projects() -> list[ProjectSummary]:
+        return store.list()
+
+    @app.get("/api/projects/{project_id}")
+    def get_project(project_id: str) -> Project:
+        return store.get(project_id)
+
+    @app.put("/api/projects/{project_id}/photo")
+    def put_photo(project_id: str, file: UploadFile) -> Project:
+        content = file.file.read(MAX_PHOTO_BYTES + 1)
+        return store.set_photo(project_id, inspect_photo(content), content)
+
+    @app.get("/api/projects/{project_id}/photo")
+    def get_photo(project_id: str) -> FileResponse:
+        photo = store.get(project_id).photo
+        if photo is None:
+            raise HTTPException(404, "Ce projet n'a pas de photo.")
+        return FileResponse(store.photo_path(photo), media_type=photo.media_type)
+
+    @app.put("/api/projects/{project_id}/plan")
+    def put_plan(project_id: str, plan: PlanInput) -> Project:
+        return store.set_plan(project_id, plan)
+
+    return app

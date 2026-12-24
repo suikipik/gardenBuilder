@@ -2,16 +2,17 @@
 
 Simulateur évolutif de jardin : une photo devient un plan, le plan un jardin inventorié, le jardin évolue dans une simulation simplifiée, une variante est comparée, puis un état est rendu en 3D.
 
-> **État : socle technique uniquement.** L'application démarre et le frontend communique avec l'API. Aucune étape du parcours utilisateur n'est encore implémentée.
+> **État : jalon 1 sur 6.** On peut créer un jardin, importer une photo, tracer la parcelle et ses zones, fixer l'échelle et le nord, puis retrouver le plan 2D. La suite du parcours n'est pas encore implémentée.
 
-La [spécification du POC](docs/specification.md) fait référence. La stratégie est *Vertical Slice First* : relier d'abord toutes les étapes simplement, puis les enrichir.
+La [spécification du POC](docs/specification.md) fait référence ; les [contrats de données](docs/contrats.md) décrivent les échanges entre couches. La stratégie est *Vertical Slice First* : relier d'abord toutes les étapes simplement, puis les enrichir.
 
 ## Pile technique
 
 - **Frontend** : React, TypeScript, Vite
 - **Backend** : Python, FastAPI, Pydantic
-- **Tests** : pytest, Playwright
-- **Prévu** : SQLite, Three.js, glTF/GLB
+- **Tests** : pytest, Vitest, Playwright
+- **Stockage** : SQLite et fichiers locaux, dans `data/` (ou `GARDEN_DATA_DIR`)
+- **Prévu** : Three.js, glTF/GLB
 
 ## Démarrage
 
@@ -29,7 +30,7 @@ make dev
 ## Tests
 
 ```sh
-make check                                          # lint, tests backend, types et build frontend
+make check                                          # lint, tests unitaires, types et build frontend
 cd frontend && npx playwright install chromium      # une seule fois
 make e2e                                            # tests navigateur
 ```
@@ -37,7 +38,7 @@ make e2e                                            # tests navigateur
 ## Avancement
 
 - [x] Socle : frontend, backend, tests, CI
-- [ ] Jalon 1 : une photo devient un jardin
+- [x] Jalon 1 : une photo devient un jardin
 - [ ] Jalon 2 : un plan contient des plantes
 - [ ] Jalon 3 : le jardin évolue
 - [ ] Jalon 4 : un scénario compare deux futurs

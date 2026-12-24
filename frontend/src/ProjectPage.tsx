@@ -1,0 +1,68 @@
+import { type ChangeEvent, useEffect, useState } from "react";
+import { getProject, type Project, uploadPhoto } from "./api";
+import { PlanEditor } from "./PlanEditor";
+
+export function ProjectPage({ id }: { id: string }) {
+  const [project, setProject] = useState<Project>();
+  const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getProject(id, controller.signal)
+      .then(setProject)
+      .catch((cause: Error) => {
+        if (!controller.signal.aborted) setError(cause.message);
+      });
+    return () => controller.abort();
+  }, [id]);
+
+  async function upload(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setError("");
+    try {
+      setProject(await uploadPhoto(id, file));
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      input.value = "";
+      setUploading(false);
+    }
+  }
+
+  return (
+    <>
+      <p>
+        <a href="#/">← Tous les jardins</a>
+      </p>
+      {project && <h1>{project.name}</h1>}
+      {error && <p role="alert">{error}</p>}
+      {!project && !error && <p>Chargement…</p>}
+      {project && !project.plan && (
+        <section>
+          <label>
+            {project.photo ? "Remplacer la photo" : "Importer une photo du jardin"}
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={uploading}
+              onChange={upload}
+            />
+          </label>
+          <p className="hint">
+            {uploading
+              ? "Import en cours…"
+              : "JPEG, PNG ou WebP, 25 Mo maximum. Elle ne pourra plus être remplacée une fois le plan enregistré."}
+          </p>
+        </section>
+      )}
+      {/* La clé repart d'un brouillon vide si la photo change : les pixels ne correspondent plus. */}
+      {project?.photo && (
+        <PlanEditor key={project.photo.id} project={project} onSaved={setProject} />
+      )}
+    </>
+  );
+}

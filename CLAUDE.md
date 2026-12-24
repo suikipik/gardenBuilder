@@ -5,14 +5,14 @@ Référence produit : `docs/specification.md`. Lire la section du jalon concern�
 ## Commandes
 
 - `make install`, `make dev`
-- `make check` : ruff, pytest, types et build frontend
-- `make e2e` : Playwright (démarre les serveurs si nécessaire)
+- `make check` : ruff, pytest, Vitest, types et build frontend (`make -j2 check` en parallèle)
+- `make e2e` : Playwright, sur des ports et des données dédiés
 
 ## Conventions
 
 - Vertical Slice First : chaque changement fait progresser le parcours photo → plan 2D → inventaire → simulation → scénario → 3D. Choisir le plus petit changement utile et respecter le hors-périmètre (§11).
 - Les contrats entre couches (§5) portent un `schema_version` et sont validés par Pydantic.
-- Coordonnées en mètres, dans le repère local de la parcelle. Suffixer les champs par leur unité (`height_m`). La conversion pixels/mètres se fait uniquement à la frontière de l'interface.
+- Coordonnées en mètres, dans le repère local de la parcelle (`docs/contrats.md`). Suffixer les champs par leur unité (`height_m`). La conversion pixels/mètres se fait uniquement à la frontière de l'interface.
 - Les données métier ne dépendent ni de l'interface ni de Three.js ; le viewer est en lecture seule.
 - La simulation est déterministe et enregistre la version du moteur et la révision des entrées.
 - Un scénario ne modifie jamais sa référence ; un RenderSpec soumis est immuable.

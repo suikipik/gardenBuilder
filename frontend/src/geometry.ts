@@ -1,0 +1,51 @@
+/** Conversion entre pixels de la photo (y vers le bas) et mètres de la parcelle (y vers le haut). */
+
+export type Point = [number, number];
+
+export interface Calibration {
+  point_a_px: Point;
+  point_b_px: Point;
+  distance_m: number;
+  /** Pixel de la photo qui correspond au point (0, 0) de la parcelle. */
+  origin_px: Point;
+}
+
+export function metersPerPixel({ point_a_px: a, point_b_px: b, distance_m }: Calibration): number {
+  return distance_m / Math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+
+/** Précision de 0,1 mm : évite de propager le bruit des flottants dans les données. */
+const round = (value: number) => Math.round(value * 1e4) / 1e4 + 0;
+
+export function toMeters([x, y]: Point, calibration: Calibration): Point {
+  const scale = metersPerPixel(calibration);
+  const [ox, oy] = calibration.origin_px;
+  return [round((x - ox) * scale), round((oy - y) * scale)];
+}
+
+export function toPixels([x, y]: Point, calibration: Calibration): Point {
+  const scale = metersPerPixel(calibration);
+  const [ox, oy] = calibration.origin_px;
+  return [ox + x / scale, oy - y / scale];
+}
+
+/** Coin inférieur gauche du rectangle englobant, en pixels. */
+export function bottomLeft(points: Point[]): Point {
+  return [Math.min(...points.map(([x]) => x)), Math.max(...points.map(([, y]) => y))];
+}
+
+export function area(points: Point[]): number {
+  let sum = 0;
+  points.forEach(([x, y], i) => {
+    const [nextX, nextY] = points[(i + 1) % points.length]!;
+    sum += x * nextY - nextX * y;
+  });
+  return Math.abs(sum) / 2;
+}
+
+/** Pas de grille « rond » (1, 2 ou 5 × 10ⁿ) donnant au plus `maxLines` intervalles. */
+export function gridStep(extent: number, maxLines = 12): number {
+  const raw = extent / maxLines;
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map((n) => n * magnitude).find((step) => step >= raw * 0.999)!;
+}
