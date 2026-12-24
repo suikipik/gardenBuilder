@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+test-results/
+playwright-report/
+
+# Données locales (photos, base SQLite, rendus)
+/data/
+*.sqlite3
+*.db
+
+# Secrets et environnement
+.env
+.env.*
+!.env.example
+
+.DS_Store
+.idea/
+.vscode/
+.claude/settings.local.json
