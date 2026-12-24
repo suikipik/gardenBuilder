@@ -234,6 +234,16 @@ svg circle {
   stroke-width: 4;
 }
 
+/* Une seule opacité pour le groupe : les ombres superposées ne s'assombrissent pas. */
+.shadows {
+  opacity: 0.35;
+}
+
+.shadows line {
+  stroke: #1c2440;
+  stroke-linecap: round;
+}
+
 .plant {
   cursor: pointer;
 }
@@ -427,6 +437,10 @@ nav a[aria-current] {
   background: var(--groundcover);
 }
 
+.legend .shadow {
+  border-color: #7c819a;
+}
+
 .legend .tree {
   border-color: var(--tree);
 }
@@ -437,4 +451,32 @@ nav a[aria-current] {
 
 .legend .groundcover {
   border-color: var(--groundcover);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.35rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+th:first-child {
+  text-align: left;
+}
+
+td.current,
+th.current {
+  background: rgb(47 107 58 / 0.18);
+}
+
+.alerts li.warning {
+  color: var(--danger);
 }

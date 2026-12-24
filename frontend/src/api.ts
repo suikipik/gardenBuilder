@@ -19,6 +19,9 @@ export interface Species {
   kind: PlantKind;
   default_height_m: number;
   default_crown_diameter_m: number;
+  mature_height_m: number;
+  mature_crown_diameter_m: number;
+  growth_rate_per_year: number;
 }
 
 export interface Plant {
@@ -82,6 +85,51 @@ export interface Project extends ProjectSummary {
   inventory: InventoryInput;
 }
 
+export interface SimulationParameters {
+  /** Direction du soleil, dans le sens horaire depuis le nord. */
+  sun_azimuth_deg: number;
+  sun_elevation_deg: number;
+}
+
+export interface Alert {
+  code: "CROWN_OVERLAP" | "CROWNS_TOO_CLOSE" | "OUT_OF_PARCEL";
+  severity: "info" | "warning";
+  plant_ids: string[];
+  distance_m: number;
+}
+
+export interface HorizonState {
+  /** 0 : état actuel. */
+  horizon_years: number;
+  plants: {
+    plant_id: string;
+    height_m: number;
+    crown_diameter_m: number;
+    shadow_offset_m: Point;
+  }[];
+  metrics: {
+    parcel_area_m2: number;
+    covered_area_m2: number;
+    shaded_area_m2: number;
+    mean_height_m: number;
+    max_height_m: number;
+    conflict_count: number;
+  };
+  alerts: Alert[];
+}
+
+export interface Simulation {
+  simulation_id: string;
+  engine_version: string;
+  input_revision: number;
+  created_at: string;
+  parameters: SimulationParameters;
+  /** Copie des entrées au moment du calcul. */
+  parcel: ParcelInput;
+  inventory: InventoryInput;
+  states: HorizonState[];
+}
+
 function errorMessage(detail: unknown, status: number): string {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail) && typeof detail[0]?.msg === "string") {
@@ -123,6 +171,12 @@ export const savePlan = (id: string, plan: PlanInput) =>
 
 export const saveInventory = (id: string, inventory: InventoryInput) =>
   request<Project>(`/projects/${id}/inventory`, json("PUT", inventory));
+
+export const createSimulation = (id: string, parameters: SimulationParameters) =>
+  request<Simulation>(`/projects/${id}/simulations`, json("POST", { parameters }));
+
+export const getLatestSimulation = (id: string, signal?: AbortSignal) =>
+  request<Simulation | null>(`/projects/${id}/simulations/latest`, { signal });
 
 export const listSpecies = (signal?: AbortSignal) => request<Species[]>("/species", { signal });
 

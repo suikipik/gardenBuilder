@@ -1,4 +1,4 @@
-import type { PlantKind, ZoneType } from "./api";
+import type { Alert, PlantKind, SimulationParameters, ZoneType } from "./api";
 
 export const ZONE_LABELS: Record<ZoneType, string> = {
   terrace: "Terrasse",
@@ -34,3 +34,29 @@ export function letter(index: number): string {
 
 export const formatNumber = (value: number, digits = 1) =>
   value.toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+/** Positions du soleil proposées, approximatives pour la France. */
+export const SUNS: (SimulationParameters & { label: string })[] = [
+  { label: "Midi, printemps ou automne", sun_azimuth_deg: 180, sun_elevation_deg: 43 },
+  { label: "Midi, été", sun_azimuth_deg: 180, sun_elevation_deg: 66 },
+  { label: "Midi, hiver", sun_azimuth_deg: 180, sun_elevation_deg: 20 },
+  { label: "Matin, printemps ou automne", sun_azimuth_deg: 125, sun_elevation_deg: 29 },
+  { label: "Après-midi, printemps ou automne", sun_azimuth_deg: 235, sun_elevation_deg: 29 },
+];
+
+export const horizonLabel = (years: number) => (years === 0 ? "Aujourd'hui" : `T+${years}`);
+
+/** Phrase expliquant une alerte. `nameOf` donne le numéro et le nom d'une plante. */
+export function describeAlert(alert: Alert, nameOf: (id: string) => string): string {
+  const names = alert.plant_ids.map(nameOf).join(" et ");
+  const { distance_m: d } = alert;
+  const distance = d < 0.05 ? "moins de 0,1 m" : `${formatNumber(d)} m`;
+  switch (alert.code) {
+    case "CROWN_OVERLAP":
+      return `${names} : les couronnes se recouvrent sur ${distance}.`;
+    case "CROWNS_TOO_CLOSE":
+      return `${names} : il reste ${distance} entre les couronnes.`;
+    case "OUT_OF_PARCEL":
+      return `${names} : la couronne dépasse de la parcelle de ${distance}.`;
+  }
+}

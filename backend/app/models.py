@@ -162,3 +162,68 @@ class Project(ProjectSummary):
     photo: Photo | None = None
     plan: Plan | None = None
     inventory: Inventory = Inventory()
+
+
+class SimulationParameters(BaseModel):
+    """Soleil immobile et simplifié : une direction et une hauteur dans le ciel."""
+
+    # Direction du soleil, dans le sens horaire depuis le nord (180 : plein sud).
+    sun_azimuth_deg: Annotated[float, Field(ge=0, lt=360)] = 180
+    # En dessous de 10°, les ombres deviennent trop longues pour être utiles.
+    sun_elevation_deg: Annotated[float, Field(ge=10, le=90)] = 43
+
+
+class SimulationInput(BaseModel):
+    parameters: SimulationParameters = SimulationParameters()
+
+
+class PlantState(BaseModel):
+    plant_id: str
+    height_m: float
+    crown_diameter_m: float
+    # L'ombre est la couronne au sol, étirée le long de ce vecteur.
+    shadow_offset_m: Point
+
+
+class Metrics(BaseModel):
+    """Les surfaces sont limitées à la parcelle, sans compter deux fois les superpositions."""
+
+    parcel_area_m2: float
+    covered_area_m2: float
+    shaded_area_m2: float
+    mean_height_m: float
+    max_height_m: float
+    conflict_count: int
+
+
+class Alert(BaseModel):
+    code: Literal["CROWN_OVERLAP", "CROWNS_TOO_CLOSE", "OUT_OF_PARCEL"]
+    severity: Literal["info", "warning"]
+    plant_ids: list[str]
+    # Profondeur du recouvrement, espace restant ou longueur du dépassement, selon le code.
+    distance_m: float
+
+
+class HorizonState(BaseModel):
+    horizon_years: int
+    plants: list[PlantState]
+    metrics: Metrics
+    alerts: list[Alert]
+
+
+class SimulationResult(BaseModel):
+    engine_version: str
+    states: list[HorizonState]
+
+
+class Simulation(SimulationResult):
+    """Résultat immuable, avec une copie des entrées qui l'ont produit."""
+
+    schema_version: Literal["1.0"] = "1.0"
+    simulation_id: str
+    project_id: str
+    input_revision: int
+    created_at: datetime
+    parameters: SimulationParameters
+    parcel: Parcel
+    inventory: Inventory
