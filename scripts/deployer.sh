@@ -1,7 +1,8 @@
 #!/bin/bash
 # Met en service une branche préparée et vérifiée par l'assistant de l'application.
 #   scripts/deployer.sh BRANCHE DOSSIER_DE_LA_BRANCHE FICHIER_DE_RÉSULTAT
-# En cas d'échec, la version précédente est remise en service. Rien n'est poussé sur GitHub.
+# En cas d'échec, la version précédente est remise en service.
+# Une fois en service, main est poussée sur GitHub (dépôt public). Un envoi raté n'annule pas le déploiement.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 BRANCH="$1"; WORKTREE="$2"; RESULT="$3"
@@ -23,7 +24,11 @@ git merge --ff-only "$BRANCH" || finish false "main a changé entre-temps. Aband
 
 if "${DEPLOY_COMMAND:-scripts/telephone.sh}"; then
   git worktree remove --force "$WORKTREE" && git branch -d "$BRANCH"
-  finish true ""
+  if GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10" \
+    git push origin main; then
+    finish true "Poussé sur GitHub."
+  fi
+  finish true "Mais l'envoi sur GitHub a échoué : voir deploy.log. Le prochain déploiement réessaiera."
 fi
 # --keep refuse d'écraser un fichier modifié pendant le déploiement.
 git reset --keep "$BEFORE" && "${DEPLOY_COMMAND:-scripts/telephone.sh}" \

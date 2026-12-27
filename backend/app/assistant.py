@@ -4,7 +4,7 @@ Claude lit et propose ; seul un appui de l'utilisateur modifie le jardin ou le c
 - pendant la discussion, Claude n'a que des outils de lecture, sans accès à la base ;
 - un changement du jardin est une proposition validée par les contrats, appliquée par le serveur ;
 - un changement du code se fait dans un dossier et une branche à part, puis le serveur vérifie
-  lui-même le lint, les types et le build. Rien n'est poussé sur GitHub.
+  lui-même le lint, les types et le build. Une fois en service, main est poussée sur GitHub.
 """
 
 import json
@@ -694,6 +694,8 @@ class Assistant:
             return
         if result["ok"]:
             text = "C'est en service. Fermez puis rouvrez l'application pour voir le changement."
+            if result["message"]:
+                text += f" {result['message']}"
             self._update(status="idle", change=None, messages=self._say("claude", text))
         else:
             self._update(status="idle", error=f"Non déployé : {result['message']}")

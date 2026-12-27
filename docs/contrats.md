@@ -110,7 +110,7 @@ Une seule conversation avec Claude Code, dans `data/assistant/state.json`. Activ
 - `POST …/messages` : Claude reçoit le plan, l'inventaire et les relevés à traiter, sans position GPS. Il n'a que des outils de lecture ; la base et le relief lui sont interdits.
 - `garden` : proposition validée comme une saisie à la main, liée à une `revision`. `POST …/garden` l'applique, sauf si le jardin a changé, et marque les relevés comme traités.
 - `POST …/code` : implémente le plan validé dans le dossier voisin `…-assistant`, sur une branche `assistant/…`. Le serveur commite et relance lui-même `make check` : lint, types et build.
-- `POST …/code/deploy` : seulement si la vérification passe et que `main` n'a pas bougé. Si la nouvelle version ne démarre pas, la précédente revient. Rien n'est poussé sur GitHub.
+- `POST …/code/deploy` : seulement si la vérification passe et que `main` n'a pas bougé. Si la nouvelle version ne démarre pas, la précédente revient et rien n'est poussé. Sinon, `main` est poussée sur GitHub ; un envoi raté est signalé sans annuler le déploiement.
 - `POST …/dictation` : transcrit une demande sans conserver le son.
 
 ## Accès à l'API
