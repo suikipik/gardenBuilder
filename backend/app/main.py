@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -13,6 +14,8 @@ from app.models import (
     Project,
     ProjectInput,
     ProjectSummary,
+    Render,
+    RenderInput,
     Scenario,
     ScenarioInput,
     Simulation,
@@ -20,8 +23,9 @@ from app.models import (
 )
 from app.photos import MAX_PHOTO_BYTES, InvalidPhotoError, inspect_photo
 from app.store import ConflictError, NotFoundError, Store
+from app.worker import RenderWorker
 
-API_VERSION = "0.5.0"
+API_VERSION = "0.6.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -32,7 +36,16 @@ class Health(BaseModel):
 
 def create_app(data_dir: Path | None = None) -> FastAPI:
     store = Store(data_dir or Path(os.environ.get("GARDEN_DATA_DIR") or DEFAULT_DATA_DIR))
-    app = FastAPI(title="Garden Builder API", version=API_VERSION)
+    worker = RenderWorker(store)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        worker.start()
+        yield
+        worker.stop()
+
+    app = FastAPI(title="Garden Builder API", version=API_VERSION, lifespan=lifespan)
+    app.state.worker = worker
 
     def error_handler(status_code: int):
         def handle(_: Request, error: Exception) -> JSONResponse:
@@ -99,6 +112,31 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     @app.put("/api/projects/{project_id}/scenarios/{scenario_id}")
     def put_scenario(project_id: str, scenario_id: str, scenario: ScenarioInput) -> Scenario:
         return store.update_scenario(project_id, scenario_id, scenario)
+
+    @app.post("/api/projects/{project_id}/renders", status_code=202)
+    def create_render(project_id: str, render: RenderInput) -> Render:
+        queued = store.create_render(project_id, render.source_simulation_id, render.horizon_years)
+        worker.notify()
+        return queued
+
+    @app.get("/api/projects/{project_id}/renders")
+    def list_renders(project_id: str) -> list[Render]:
+        return list(store.renders(project_id))
+
+    @app.get("/api/projects/{project_id}/renders/{render_id}")
+    def get_render(project_id: str, render_id: str) -> Render:
+        return store.render(project_id, render_id)
+
+    @app.post("/api/projects/{project_id}/renders/{render_id}/retry", status_code=202)
+    def retry_render(project_id: str, render_id: str) -> Render:
+        queued = store.retry_render(project_id, render_id)
+        worker.notify()
+        return queued
+
+    @app.get("/api/projects/{project_id}/renders/{render_id}/scene")
+    def get_scene(project_id: str, render_id: str) -> FileResponse:
+        path = store.scene_path(project_id, render_id)
+        return FileResponse(path, media_type="model/gltf-binary")
 
     @app.get("/api/species")
     def list_species() -> list[Species]:

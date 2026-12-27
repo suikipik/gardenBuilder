@@ -480,3 +480,20 @@ th.current {
 .alerts li.warning {
   color: var(--danger);
 }
+
+.scene {
+  position: relative;
+  height: min(70vh, 40rem);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.scene canvas {
+  display: block;
+  touch-action: none;
+}
+
+.renders button {
+  text-align: left;
+}

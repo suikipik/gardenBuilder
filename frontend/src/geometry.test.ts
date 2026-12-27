@@ -3,13 +3,14 @@ import {
   area,
   bottomLeft,
   centroid,
-  type Calibration,
   gridStep,
   metersPerPixel,
   pathLength,
-  type Point,
+  sunDirection,
   toMeters,
   toPixels,
+  type Calibration,
+  type Point,
 } from "./geometry";
 
 const calibration: Calibration = {
@@ -64,4 +65,13 @@ describe("mesures", () => {
     "choisit un pas de grille lisible pour %s m",
     (extent, step) => expect(gridStep(extent)).toBeCloseTo(step),
   );
+});
+
+it("oriente le soleil dans le repère 3D", () => {
+  const rounded = (...angles: [number, number, number]) =>
+    sunDirection(...angles).map((value) => Math.round(value * 1000) / 1000 + 0);
+  expect(rounded(180, 0, 0)).toEqual([0, 0, 1]); // au sud : vers le bas du plan
+  expect(rounded(90, 0, 0)).toEqual([1, 0, 0]); // à l'est : vers la droite
+  expect(rounded(0, 0, 90)).toEqual([1, 0, 0]); // nord à droite de la photo
+  expect(rounded(180, 90, 0)).toEqual([0, 1, 0]);
 });

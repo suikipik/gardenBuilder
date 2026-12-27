@@ -7,10 +7,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from app.assets import asset_key
 from app.models import (
     MAX_PLANTS,
     Calibration,
     Inventory,
+    Manifest,
     Parcel,
     Photo,
     Plan,
@@ -18,6 +20,9 @@ from app.models import (
     Plant,
     Project,
     ProjectSummary,
+    Render,
+    RenderPlant,
+    RenderSpec,
     Scenario,
     ScenarioInput,
     Simulation,
@@ -82,10 +87,40 @@ def _run_scenario(project: Project, scenario: ScenarioInput) -> dict[str, Simula
     }
 
 
+def _render_spec(simulation: Simulation, horizon_years: int, scenario: Scenario | None):
+    for state in simulation.states:
+        if state.horizon_years == horizon_years:
+            break
+    else:
+        raise ConflictError("Cet horizon n'a pas été simulé.")
+    return RenderSpec(
+        source_simulation_id=simulation.simulation_id,
+        scenario_id=scenario.scenario_id if scenario else None,
+        scenario_name=scenario.name if scenario else None,
+        engine_version=simulation.engine_version,
+        input_revision=simulation.input_revision,
+        horizon_years=horizon_years,
+        sun=simulation.parameters,
+        parcel=simulation.parcel,
+        plants=tuple(
+            RenderPlant(
+                plant_id=plant.id,
+                name=plant.name,
+                asset_key=asset_key(plant.species_id),
+                position_m=plant.position_m,
+                height_m=grown.height_m,
+                crown_diameter_m=grown.crown_diameter_m,
+            )
+            for plant, grown in zip(simulation.inventory.plants, state.plants, strict=True)
+        ),
+    )
+
+
 class Store:
     def __init__(self, data_dir: Path) -> None:
         self._db_path = data_dir / "garden.sqlite3"
         self._photos_dir = data_dir / "photos"
+        self._renders_dir = data_dir / "renders"
         self._photos_dir.mkdir(parents=True, exist_ok=True)
         with self._transaction() as db:
             db.execute(
@@ -122,6 +157,22 @@ class Store:
                     scenario_id TEXT NOT NULL UNIQUE,
                     project_id TEXT NOT NULL REFERENCES projects (id),
                     data TEXT NOT NULL
+                )
+                """
+            )
+            # Table de résultats et file de tâches du worker. `spec` n'est jamais modifié.
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS renders (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    render_id TEXT NOT NULL UNIQUE,
+                    project_id TEXT NOT NULL REFERENCES projects (id),
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    started_at TEXT,
+                    finished_at TEXT,
+                    spec TEXT NOT NULL,
+                    manifest TEXT
                 )
                 """
             )
@@ -320,3 +371,114 @@ class Store:
             )
             self._save_scenario(db, scenario)
         return scenario
+
+    def render_dir(self, render_id: str) -> Path:
+        return self._renders_dir / render_id
+
+    @staticmethod
+    def _to_render(row: sqlite3.Row) -> Render:
+        data = dict(row)
+        del data["sequence"]
+        spec, manifest = data.pop("spec"), data.pop("manifest")
+        return Render(
+            **data,
+            spec=RenderSpec.model_validate_json(spec),
+            manifest=Manifest.model_validate_json(manifest) if manifest else None,
+        )
+
+    def _load_render(self, db: sqlite3.Connection, project_id: str, render_id: str) -> Render:
+        row = db.execute(
+            "SELECT * FROM renders WHERE render_id = ? AND project_id = ?", (render_id, project_id)
+        ).fetchone()
+        if row is None:
+            raise NotFoundError("Rendu introuvable.")
+        return self._to_render(row)
+
+    def _queue_render(self, db: sqlite3.Connection, project_id: str, spec: RenderSpec) -> Render:
+        render_id = str(uuid4())
+        db.execute(
+            "INSERT INTO renders (render_id, project_id, status, created_at, spec)"
+            " VALUES (?, ?, 'queued', ?, ?)",
+            (render_id, project_id, datetime.now(UTC).isoformat(), spec.model_dump_json()),
+        )
+        return self._load_render(db, project_id, render_id)
+
+    def _find_simulation(
+        self, db: sqlite3.Connection, project_id: str, simulation_id: str
+    ) -> tuple[Simulation, Scenario | None]:
+        row = db.execute(
+            "SELECT data FROM simulations"
+            " WHERE project_id = ? AND json_extract(data, '$.simulation_id') = ?",
+            (project_id, simulation_id),
+        ).fetchone()
+        if row:
+            return Simulation.model_validate_json(row["data"]), None
+        for scenario in self._load_scenarios(db, project_id):
+            if scenario.variant.simulation_id == simulation_id:
+                return scenario.variant, scenario
+            if scenario.reference.simulation_id == simulation_id:
+                return scenario.reference, None
+        raise NotFoundError("Simulation introuvable.")
+
+    def create_render(self, project_id: str, simulation_id: str, horizon_years: int) -> Render:
+        with self._transaction() as db:
+            self._load(db, project_id)
+            simulation, scenario = self._find_simulation(db, project_id, simulation_id)
+            spec = _render_spec(simulation, horizon_years, scenario)
+            return self._queue_render(db, project_id, spec)
+
+    def retry_render(self, project_id: str, render_id: str) -> Render:
+        """Refait la même demande sous un nouvel identifiant ; l'échec reste consultable."""
+        with self._transaction() as db:
+            failed = self._load_render(db, project_id, render_id)
+            if failed.status != "failed":
+                raise ConflictError("Seul un rendu en erreur peut être relancé.")
+            return self._queue_render(db, project_id, failed.spec)
+
+    def renders(self, project_id: str) -> tuple[Render, ...]:
+        with self._transaction() as db:
+            self._load(db, project_id)
+            rows = db.execute(
+                "SELECT * FROM renders WHERE project_id = ? ORDER BY sequence", (project_id,)
+            ).fetchall()
+        return tuple(self._to_render(row) for row in rows)
+
+    def render(self, project_id: str, render_id: str) -> Render:
+        with self._transaction() as db:
+            return self._load_render(db, project_id, render_id)
+
+    def scene_path(self, project_id: str, render_id: str) -> Path:
+        manifest = self.render(project_id, render_id).manifest
+        for artifact in manifest.artifacts if manifest else []:
+            path = self.render_dir(render_id) / artifact.path
+            if artifact.type == "scene" and path.is_file():
+                return path
+        raise NotFoundError("Ce rendu n'a pas de scène.")
+
+    def claim_render(self) -> Render | None:
+        """Passe la plus ancienne demande en attente à « en cours » et la renvoie."""
+        with self._transaction() as db:
+            row = db.execute(
+                "UPDATE renders SET status = 'running', started_at = ? WHERE sequence ="
+                " (SELECT MIN(sequence) FROM renders WHERE status = 'queued') RETURNING *",
+                (datetime.now(UTC).isoformat(),),
+            ).fetchone()
+        return self._to_render(row) if row else None
+
+    def finish_render(self, manifest: Manifest) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "UPDATE renders SET status = ?, finished_at = ?, manifest = ? WHERE render_id = ?",
+                (
+                    manifest.status,
+                    datetime.now(UTC).isoformat(),
+                    manifest.model_dump_json(),
+                    manifest.render_id,
+                ),
+            )
+
+    def requeue_interrupted_renders(self) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "UPDATE renders SET status = 'queued', started_at = NULL WHERE status = 'running'"
+            )

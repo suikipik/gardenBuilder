@@ -1,0 +1,207 @@
+"""Transforme un RenderSpec en scène GLB (glTF 2.0 binaire). Fonction pure et déterministe.
+
+Repère glTF : x vers la droite, y vers le haut, donc y de la parcelle devient -z.
+Toute modification du résultat doit incrémenter `GENERATOR_VERSION`.
+"""
+
+import json
+import struct
+
+from shapely import constrained_delaunay_triangles, union_all
+from shapely.geometry import LineString, Polygon
+from shapely.geometry.base import BaseGeometry
+from shapely.geometry.polygon import orient
+
+from app.assets import ASSETS, Vertex, revolve
+from app.models import RenderSpec
+
+GENERATOR_VERSION = "0.1.0"
+
+GROUND_COLOR = "#a9bd8c"
+WATER_COLOR = "#3f8fc4"
+ZONE_COLORS = {
+    "terrace": "#c98a5b",
+    "bed": "#8a5a44",
+    "lawn": "#6fae57",
+    "pond": WATER_COLOR,
+    "meadow": "#b9b86a",
+    "scrub": "#8f8557",
+    "path": "#c9c4ae",
+    "woodland": "#4d6b45",
+}
+
+_FLOAT, _UINT = 5126, 5125
+_ARRAY_BUFFER, _ELEMENT_BUFFER = 34962, 34963
+
+
+class UnknownAssetError(Exception):
+    pass
+
+
+def _linear(color: str) -> list[float]:
+    """Convertit une couleur sRGB hexadécimale en couleur linéaire, comme l'attend glTF."""
+    channels = (int(color[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    return [
+        *(round(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4, 5) for c in channels),
+        1,
+    ]
+
+
+class _Glb:
+    """Assemble les maillages dans un seul tampon binaire."""
+
+    def __init__(self) -> None:
+        self._binary = bytearray()
+        self._views: list[dict] = []
+        self._accessors: list[dict] = []
+        self._materials: dict[str, int] = {}
+        self._meshes: list[dict] = []
+        self._nodes: list[dict] = []
+
+    def _accessor(self, values: list, code: str, target: int, **accessor) -> int:
+        data = struct.pack(f"<{len(values)}{code}", *values)
+        self._views.append(
+            {
+                "buffer": 0,
+                "byteOffset": len(self._binary),
+                "byteLength": len(data),
+                "target": target,
+            }
+        )
+        self._binary += data
+        self._accessors.append({"bufferView": len(self._views) - 1, "byteOffset": 0, **accessor})
+        return len(self._accessors) - 1
+
+    def add_mesh(self, name: str, parts: list[tuple[str, list[Vertex], list[int]]]) -> int:
+        primitives = []
+        for color, vertices, indices in parts:
+            # Bornes calculées en simple précision, comme les sommets enregistrés.
+            stored = [struct.unpack("<3f", struct.pack("<3f", *vertex)) for vertex in vertices]
+            position = self._accessor(
+                [value for vertex in stored for value in vertex],
+                "f",
+                _ARRAY_BUFFER,
+                componentType=_FLOAT,
+                type="VEC3",
+                count=len(stored),
+                min=[min(axis) for axis in zip(*stored, strict=True)],
+                max=[max(axis) for axis in zip(*stored, strict=True)],
+            )
+            index = self._accessor(
+                indices,
+                "I",
+                _ELEMENT_BUFFER,
+                componentType=_UINT,
+                type="SCALAR",
+                count=len(indices),
+            )
+            # Sans normales, glTF impose un rendu à facettes : l'aspect low-poly voulu.
+            primitives.append(
+                {
+                    "attributes": {"POSITION": position},
+                    "indices": index,
+                    "material": self._materials.setdefault(color, len(self._materials)),
+                }
+            )
+        self._meshes.append({"name": name, "primitives": primitives})
+        return len(self._meshes) - 1
+
+    def add_node(self, name: str, mesh: int, **properties) -> None:
+        self._nodes.append({"name": name, "mesh": mesh, **properties})
+
+    def to_bytes(self) -> bytes:
+        document = {
+            "asset": {"version": "2.0", "generator": f"garden-builder {GENERATOR_VERSION}"},
+            "scene": 0,
+            "scenes": [{"nodes": list(range(len(self._nodes)))}],
+            "nodes": self._nodes,
+            "meshes": self._meshes,
+            "materials": [
+                {
+                    "name": color,
+                    "pbrMetallicRoughness": {
+                        "baseColorFactor": _linear(color),
+                        "metallicFactor": 0,
+                        "roughnessFactor": 1,
+                    },
+                }
+                for color in self._materials
+            ],
+            "accessors": self._accessors,
+            "bufferViews": self._views,
+            "buffers": [{"byteLength": len(self._binary)}],
+        }
+        text = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode()
+        text += b" " * (-len(text) % 4)
+        length = 12 + 8 + len(text) + 8 + len(self._binary)
+        return b"".join(
+            (
+                struct.pack("<4sII", b"glTF", 2, length),
+                struct.pack("<I4s", len(text), b"JSON"),
+                text,
+                struct.pack("<I4s", len(self._binary), b"BIN\0"),
+                bytes(self._binary),
+            )
+        )
+
+
+def _flat(geometry: BaseGeometry) -> tuple[list[Vertex], list[int]]:
+    """Triangule une surface au sol, faces vers le haut."""
+    vertices: dict[Vertex, int] = {}
+    indices = []
+    for triangle in constrained_delaunay_triangles(geometry).geoms:
+        for x, y in orient(triangle).exterior.coords[:3]:
+            indices.append(vertices.setdefault((x, 0.0, -y), len(vertices)))
+    return list(vertices), indices
+
+
+def _polygons(geometry: BaseGeometry) -> BaseGeometry:
+    """Écarte les lignes et points laissés par une découpe."""
+    return union_all([part for part in getattr(geometry, "geoms", [geometry]) if part.area > 1e-6])
+
+
+def _add_ground(glb: _Glb, spec: RenderSpec) -> None:
+    # Du dessus vers le dessous. Chaque surface est découpée par les précédentes : tout reste au
+    # niveau du sol, sans superposition qui scintillerait à l'écran.
+    layers = [
+        *(
+            (stream.id, "stream", WATER_COLOR, LineString(stream.path).buffer(stream.width_m / 2))
+            for stream in spec.parcel.watercourses
+        ),
+        *(
+            (zone.id, zone.type, ZONE_COLORS[zone.type], Polygon(zone.polygon))
+            for zone in reversed(spec.parcel.zones)
+        ),
+        (spec.parcel.parcel_id, "ground", GROUND_COLOR, Polygon(spec.parcel.boundary)),
+    ]
+    covered = Polygon()
+    for object_id, kind, color, surface in layers:
+        visible = _polygons(surface.difference(covered))
+        covered = covered.union(surface)
+        if visible.is_empty:
+            continue
+        vertices, indices = _flat(visible)
+        mesh = glb.add_mesh(kind, [(color, vertices, indices)])
+        glb.add_node(kind, mesh, extras={"object_id": object_id, "kind": kind})
+
+
+def build_scene(spec: RenderSpec) -> bytes:
+    glb = _Glb()
+    _add_ground(glb, spec)
+    meshes: dict[str, int] = {}
+    for plant in spec.plants:
+        if plant.asset_key not in ASSETS:
+            raise UnknownAssetError(f"Modèle 3D absent du catalogue : {plant.asset_key}.")
+        if plant.asset_key not in meshes:
+            parts = [(part.color, *revolve(part.profile)) for part in ASSETS[plant.asset_key]]
+            meshes[plant.asset_key] = glb.add_mesh(plant.asset_key, parts)
+        x, y = plant.position_m
+        crown = plant.crown_diameter_m
+        glb.add_node(
+            plant.name,
+            meshes[plant.asset_key],
+            translation=[x, 0, -y],
+            scale=[crown, plant.height_m, crown],
+            extras={"plant_id": plant.plant_id},
+        )
+    return glb.to_bytes()

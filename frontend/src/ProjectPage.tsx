@@ -2,10 +2,11 @@ import { type ChangeEvent, useEffect, useState } from "react";
 import { getProject, type Project, uploadPhoto } from "./api";
 import { InventoryEditor } from "./InventoryEditor";
 import { PlanEditor } from "./PlanEditor";
+import { RenderView } from "./RenderView";
 import { ScenarioView } from "./ScenarioView";
 import { SimulationView } from "./SimulationView";
 
-export type Step = "plan" | "plants" | "simulation" | "scenarios";
+export type Step = "plan" | "plants" | "simulation" | "scenarios" | "renders";
 
 interface Props {
   id: string;
@@ -71,6 +72,12 @@ export function ProjectPage({ id, step }: Props) {
           >
             4. Scénarios
           </a>
+          <a
+            href={`#/projects/${id}/renders`}
+            aria-current={step === "renders" ? "step" : undefined}
+          >
+            5. 3D
+          </a>
         </nav>
       )}
       {project && !project.plan && (
@@ -105,6 +112,7 @@ export function ProjectPage({ id, step }: Props) {
       )}
       {project?.plan && step === "simulation" && <SimulationView project={project} />}
       {project?.plan && <ScenarioView project={project} active={step === "scenarios"} />}
+      {project?.plan && step === "renders" && <RenderView project={project} />}
     </>
   );
 }

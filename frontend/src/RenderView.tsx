@@ -1,0 +1,254 @@
+import { lazy, Suspense, useEffect, useState } from "react";
+import {
+  createRender,
+  getLatestSimulation,
+  listRenders,
+  listScenarios,
+  type Project,
+  type Render,
+  type RenderStatus,
+  retryRender,
+  type Simulation,
+} from "./api";
+import { formatNumber, horizonLabel } from "./labels";
+
+// Three.js n'est téléchargé que pour afficher une scène.
+const SceneViewer = lazy(() => import("./SceneViewer"));
+
+const POLL_MS = 700;
+
+const STATUS_LABELS: Record<RenderStatus, string> = {
+  queued: "En attente",
+  running: "En cours",
+  completed: "Terminé",
+  failed: "En erreur",
+};
+
+const REFERENCE = "Jardin actuel";
+
+const isPending = ({ status }: Render) => status === "queued" || status === "running";
+
+const titleOf = ({ spec }: Render) =>
+  `${spec.scenario_name ?? REFERENCE}, ${horizonLabel(spec.horizon_years)}`;
+
+interface Source {
+  label: string;
+  simulation: Simulation;
+}
+
+export function RenderView({ project }: { project: Project }) {
+  const [sources, setSources] = useState<Source[]>();
+  const [renders, setRenders] = useState<Render[]>([]);
+  const [sourceId, setSourceId] = useState("");
+  const [horizon, setHorizon] = useState(5);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all([
+      getLatestSimulation(project.id, signal),
+      listScenarios(project.id, signal),
+      listRenders(project.id, signal),
+    ])
+      .then(([latest, scenarios, saved]) => {
+        const available = [
+          ...(latest ? [{ label: REFERENCE, simulation: latest }] : []),
+          ...scenarios.map(({ name, variant }) => ({
+            label: `Scénario : ${name}`,
+            simulation: variant,
+          })),
+        ];
+        setSources(available);
+        setSourceId(available[0]?.simulation.simulation_id ?? "");
+        setRenders(saved);
+        setSelectedId(saved.at(-1)?.render_id);
+      })
+      .catch((cause: Error) => {
+        if (!signal.aborted) setError(cause.message);
+      });
+    return () => controller.abort();
+  }, [project.id]);
+
+  // Suit l'avancement tant qu'un rendu n'est pas terminé, même après une erreur passagère.
+  const pending = renders.some(isPending);
+  useEffect(() => {
+    if (!pending) return;
+    const controller = new AbortController();
+    const timer = setInterval(() => {
+      listRenders(project.id, controller.signal)
+        .then((next) => {
+          setRenders(next);
+          setError("");
+        })
+        .catch((cause: Error) => {
+          if (!controller.signal.aborted) setError(cause.message);
+        });
+    }, POLL_MS);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [pending, project.id]);
+
+  async function submit(request: Promise<Render>) {
+    setBusy(true);
+    setError("");
+    try {
+      const queued = await request;
+      setRenders((current) => [
+        ...current.filter(({ render_id }) => render_id !== queued.render_id),
+        queued,
+      ]);
+      setSelectedId(queued.render_id);
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const source = sources?.find(({ simulation }) => simulation.simulation_id === sourceId);
+  const selected = renders.find(({ render_id }) => render_id === selectedId);
+
+  return (
+    <section>
+      <h2>Scène 3D</h2>
+      <p className="hint">
+        Choisissez un futur déjà calculé et un horizon. La scène est fabriquée en arrière-plan, puis
+        reste consultable ici.
+      </p>
+      {error && <p role="alert">{error}</p>}
+      {!sources && !error && <p>Chargement…</p>}
+      {sources?.length === 0 && (
+        <p className="next-step">
+          <a href={`#/projects/${project.id}/simulation`}>Lancez d'abord une simulation</a> : la 3D
+          montre un état calculé.
+        </p>
+      )}
+      {source && (
+        <>
+          <div className="toolbar">
+            <label>
+              Futur à représenter
+              <select value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
+                {sources!.map(({ label, simulation }) => (
+                  <option key={simulation.simulation_id} value={simulation.simulation_id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Horizon
+              <select value={horizon} onChange={(event) => setHorizon(Number(event.target.value))}>
+                {source.simulation.states.map(({ horizon_years: years }) => (
+                  <option key={years} value={years}>
+                    {horizonLabel(years)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => submit(createRender(project.id, sourceId, horizon))}
+            >
+              Générer la scène 3D
+            </button>
+          </div>
+          {source.simulation.input_revision !== project.revision && (
+            <p className="hint">
+              Le jardin a changé depuis ce calcul : relancez-le à l'étape{" "}
+              {source.label === REFERENCE ? "Évolution" : "Scénarios"} pour une scène à jour.
+            </p>
+          )}
+        </>
+      )}
+      {selected && (
+        <SelectedRender
+          key={selected.render_id}
+          render={selected}
+          busy={busy}
+          onRetry={() => submit(retryRender(selected))}
+        />
+      )}
+      {renders.length > 0 && (
+        <>
+          <h3>Rendus ({renders.length})</h3>
+          <ul className="inventory renders">
+            {renders.toReversed().map((render) => (
+              <li key={render.render_id}>
+                <button
+                  type="button"
+                  aria-pressed={render === selected}
+                  onClick={() => setSelectedId(render.render_id)}
+                >
+                  {titleOf(render)}
+                </button>
+                <span>{STATUS_LABELS[render.status]}</span>
+                <small>{new Date(render.created_at).toLocaleString("fr-FR")}</small>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+interface SelectedProps {
+  render: Render;
+  busy: boolean;
+  onRetry: () => void;
+}
+
+function SelectedRender({ render, busy, onRetry }: SelectedProps) {
+  const { spec, manifest } = render;
+  // Le suivi remplace l'objet à chaque lecture ; un rendu terminé, lui, ne change plus.
+  const [completed, setCompleted] = useState<Render>();
+  if (render.status === "completed" && !completed) setCompleted(render);
+  const scene = manifest?.artifacts.find(({ type }) => type === "scene");
+
+  return (
+    <section aria-label="Rendu sélectionné">
+      <h3>{titleOf(render)}</h3>
+      {isPending(render) && (
+        <p role="status">{STATUS_LABELS[render.status]} : la scène se prépare…</p>
+      )}
+      {render.status === "failed" && (
+        <>
+          <p role="alert">
+            {manifest?.error?.message} (code {manifest?.error?.code})
+          </p>
+          <button type="button" disabled={busy} onClick={onRetry}>
+            Relancer ce rendu
+          </button>
+        </>
+      )}
+      {completed && (
+        <Suspense fallback={<p>Chargement du viewer…</p>}>
+          <SceneViewer render={completed} />
+        </Suspense>
+      )}
+      {manifest && (
+        <details>
+          <summary>Origine du rendu</summary>
+          <ul>
+            <li>
+              Rendu {render.render_id}, simulation {spec.source_simulation_id}.
+            </li>
+            <li>
+              Révision {spec.input_revision} du jardin, moteur {spec.engine_version}, générateur{" "}
+              {manifest.generator_version}, modèles {manifest.asset_catalog_version}.
+            </li>
+            {scene && <li>Fichier GLB de {formatNumber(scene.size_bytes / 1000)} ko.</li>}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
+}

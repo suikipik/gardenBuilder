@@ -143,6 +143,32 @@ export interface Scenario extends ScenarioInput {
   variant: Simulation;
 }
 
+export type RenderStatus = "queued" | "running" | "completed" | "failed";
+
+export interface Render {
+  render_id: string;
+  project_id: string;
+  status: RenderStatus;
+  created_at: string;
+  spec: {
+    source_simulation_id: string;
+    scenario_id: string | null;
+    scenario_name: string | null;
+    engine_version: string;
+    input_revision: number;
+    horizon_years: number;
+    sun: SimulationParameters;
+    parcel: ParcelInput;
+    plants: { plant_id: string; name: string }[];
+  };
+  manifest: {
+    artifacts: { type: "scene"; path: string; size_bytes: number }[];
+    error: { code: string; message: string } | null;
+    generator_version: string;
+    asset_catalog_version: string;
+  } | null;
+}
+
 function errorMessage(detail: unknown, status: number): string {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail) && typeof detail[0]?.msg === "string") {
@@ -199,6 +225,22 @@ export const saveScenario = (id: string, scenario: ScenarioInput, scenarioId?: s
   scenarioId
     ? request<Scenario>(`/projects/${id}/scenarios/${scenarioId}`, json("PUT", scenario))
     : request<Scenario>(`/projects/${id}/scenarios`, json("POST", scenario));
+
+export const createRender = (id: string, simulationId: string, horizonYears: number) =>
+  request<Render>(
+    `/projects/${id}/renders`,
+    json("POST", { source_simulation_id: simulationId, horizon_years: horizonYears }),
+  );
+
+export const listRenders = (id: string, signal?: AbortSignal) =>
+  request<Render[]>(`/projects/${id}/renders`, { signal });
+
+/** Refait un rendu en erreur, sous un nouvel identifiant. */
+export const retryRender = ({ project_id, render_id }: Render) =>
+  request<Render>(`/projects/${project_id}/renders/${render_id}/retry`, { method: "POST" });
+
+export const sceneUrl = ({ project_id, render_id }: Render) =>
+  `/api/projects/${project_id}/renders/${render_id}/scene`;
 
 export const listSpecies = (signal?: AbortSignal) => request<Species[]>("/species", { signal });
 
