@@ -288,8 +288,9 @@ Conversation, du plus ancien au plus récent ; le dernier plan de Claude est cel
 {conversation}
 ---
 
-Fais le plus petit changement utile, puis lance `make check`. N'ajoute pas de dépendance sans que le plan le prévoie. Ne commite pas : le \
-serveur s'en charge et relance la vérification.
+Fais le plus petit changement utile, puis lance `make check`. N'ajoute pas \
+de dépendance sans que le plan le prévoie. Ne commite pas : le serveur \
+s'en charge et relance la vérification.
 `title` : une ligne de commit en français, comme dans `git log`. `summary` : pour un téléphone, en \
 texte simple, ce qui change, ce qu'il faut vérifier et ce qui n'a pas pu être fait."""
 
