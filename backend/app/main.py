@@ -2,16 +2,21 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Json
 
+from app.access import refusal
 from app.catalog import CATALOG, Species
 from app.models import (
     ControlPoint,
     Inventory,
     Name,
+    Observation,
+    ObservationInput,
     Overview,
     PlanInput,
     Project,
@@ -24,6 +29,13 @@ from app.models import (
     Simulation,
     SimulationInput,
 )
+from app.observations import (
+    MAX_AUDIO_BYTES,
+    MAX_PHOTOS,
+    InvalidAudioError,
+    ObservationStore,
+    check_audio,
+)
 from app.overview import build_overview
 from app.photos import MAX_PHOTO_BYTES, InvalidPhotoError, inspect_photo
 from app.store import ConflictError, NotFoundError, Store
@@ -34,9 +46,10 @@ from app.terrain import (
     TerrainError,
     build_terrain,
 )
+from app.transcription import TranscriptionWorker, available_loader
 from app.worker import RenderWorker
 
-API_VERSION = "0.9.0"
+API_VERSION = "0.10.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -46,17 +59,29 @@ class Health(BaseModel):
 
 
 def create_app(data_dir: Path | None = None) -> FastAPI:
-    store = Store(data_dir or Path(os.environ.get("GARDEN_DATA_DIR") or DEFAULT_DATA_DIR))
+    data_dir = data_dir or Path(os.environ.get("GARDEN_DATA_DIR") or DEFAULT_DATA_DIR)
+    store = Store(data_dir)
     worker = RenderWorker(store)
+    observations = ObservationStore(store, data_dir)
+    transcriber = TranscriptionWorker(observations, available_loader())
+    remote_user = os.environ.get("GARDEN_TAILSCALE_USER")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         worker.start()
+        transcriber.start()
         yield
+        transcriber.stop()
         worker.stop()
 
     app = FastAPI(title="Garden Builder API", version=API_VERSION, lifespan=lifespan)
     app.state.worker = worker
+    app.state.observations = observations
+
+    @app.middleware("http")
+    async def check_access(request: Request, call_next):
+        reason = refusal(request.method, request.headers, remote_user)
+        return JSONResponse({"detail": reason}, 403) if reason else await call_next(request)
 
     def error_handler(status_code: int):
         def handle(_: Request, error: Exception) -> JSONResponse:
@@ -68,6 +93,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app.add_exception_handler(ConflictError, error_handler(409))
     app.add_exception_handler(InvalidPhotoError, error_handler(422))
     app.add_exception_handler(TerrainError, error_handler(422))
+    app.add_exception_handler(InvalidAudioError, error_handler(422))
 
     @app.get("/api/health")
     def health() -> Health:
@@ -185,8 +211,57 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         worker.notify()
         return get_overview(project_id)
 
+    @app.get("/api/projects/{project_id}/observations")
+    def list_observations(project_id: str) -> list[Observation]:
+        return observations.list(project_id)
+
+    @app.put("/api/projects/{project_id}/observations/{observation_id}")
+    def put_observation(
+        project_id: str,
+        # Choisi par le téléphone : un envoi répété après une coupure reste le même relevé.
+        observation_id: UUID,
+        observation: Annotated[Json[ObservationInput], Form()],
+        photos: list[UploadFile] | None = None,
+        audio: UploadFile | None = None,
+    ) -> Observation:
+        photos = photos or []
+        if len(photos) > MAX_PHOTOS:
+            raise InvalidPhotoError(f"Un relevé contient au plus {MAX_PHOTOS} photos.")
+        memo = None
+        if audio:
+            content = audio.file.read(MAX_AUDIO_BYTES + 1)
+            memo = check_audio(content, audio.content_type), content
+        saved = observations.add(
+            project_id,
+            observation_id,
+            observation,
+            (photo.file.read(MAX_PHOTO_BYTES + 1) for photo in photos),
+            memo,
+        )
+        transcriber.notify()
+        return saved
+
+    @app.delete("/api/projects/{project_id}/observations/{observation_id}", status_code=204)
+    def delete_observation(project_id: str, observation_id: str) -> None:
+        observations.delete(project_id, observation_id)
+
+    @app.get("/api/projects/{project_id}/observations/{observation_id}/photos/{photo_id}")
+    def get_observation_photo(project_id: str, observation_id: str, photo_id: str) -> FileResponse:
+        path = observations.photo_path(project_id, observation_id, photo_id)
+        return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/api/projects/{project_id}/observations/{observation_id}/audio")
+    def get_observation_audio(project_id: str, observation_id: str) -> FileResponse:
+        observation = observations.get(project_id, observation_id)
+        path = observations.audio_path(observation)
+        return FileResponse(path, media_type=observation.audio.media_type)
+
     @app.get("/api/species")
     def list_species() -> list[Species]:
         return CATALOG
+
+    # Interface compilée, pour le service du téléphone. En développement, Vite s'en charge.
+    if web_dir := os.environ.get("GARDEN_WEB_DIR"):
+        app.mount("/", StaticFiles(directory=web_dir, html=True))
 
     return app

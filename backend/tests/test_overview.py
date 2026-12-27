@@ -92,7 +92,7 @@ def test_source_is_kept_when_a_scenario_is_rerun(client: TestClient, journey: st
 
 
 def test_lost_source_is_reported(client: TestClient, journey: str) -> None:
-    with client.app.state.worker._store._transaction() as db:
+    with client.app.state.worker._store.transaction() as db:
         db.execute("DELETE FROM simulations")
 
     assert [each["source"] for each in overview(client, journey)["renders"]] == [

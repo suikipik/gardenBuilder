@@ -220,7 +220,7 @@ def test_old_simulation_stays_readable_but_cannot_be_animated(
     recent = client.post(f"{garden}/simulations", json={}).json()
     old = {key: value for key, value in recent.items() if key != "growth"}
     old |= {"simulation_id": "old", "engine_version": "0.1.0"}
-    with store._transaction() as db:
+    with store.transaction() as db:
         store._insert_simulation(db, Simulation.model_validate(old))
 
     assert client.get(f"{garden}/simulations/latest").json()["growth"] is None

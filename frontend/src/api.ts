@@ -254,6 +254,16 @@ function errorMessage(detail: unknown, status: number): string {
   return `L'API a répondu avec une erreur (HTTP ${status}).`;
 }
 
+/** Réponse d'erreur de l'API, à distinguer d'une coupure du réseau. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
@@ -264,8 +274,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(errorMessage(body?.detail, response.status));
+    throw new ApiError(errorMessage(body?.detail, response.status), response.status);
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -358,3 +369,65 @@ export function uploadPhoto(id: string, file: File): Promise<Project> {
 
 export const photoUrl = (projectId: string, photo: Photo) =>
   `/api/projects/${projectId}/photo?v=${photo.id}`;
+
+export interface ObservationPosition {
+  latitude_deg: number;
+  longitude_deg: number;
+  accuracy_m: number;
+  measured_at: string;
+}
+
+export interface ObservationInput {
+  schema_version: "1.0";
+  captured_at: string;
+  note: string;
+  position: ObservationPosition | null;
+}
+
+export interface Observation extends ObservationInput {
+  observation_id: string;
+  project_id: string;
+  photos: Photo[];
+  audio: { media_type: string; size_bytes: number } | null;
+  transcript: {
+    status: "pending" | "completed" | "failed";
+    text: string;
+    error: string | null;
+  } | null;
+  processed_at: string | null;
+}
+
+export const listObservations = (projectId: string, signal?: AbortSignal) =>
+  request<Observation[]>(`/projects/${projectId}/observations`, { signal });
+
+/** L'identifiant vient du téléphone : renvoyer le même relevé ne le duplique pas. */
+export function sendObservation(
+  projectId: string,
+  observationId: string,
+  observation: ObservationInput,
+  photos: Blob[],
+  audio: Blob | null,
+) {
+  const body = new FormData();
+  body.append("observation", JSON.stringify(observation));
+  for (const photo of photos) body.append("photos", photo, "photo.jpg");
+  if (audio) body.append("audio", audio, "memo");
+  return request<Observation>(`/projects/${projectId}/observations/${observationId}`, {
+    method: "PUT",
+    body,
+    // Un envoi figé par un réseau mourant est abandonné, puis retenté.
+    signal: AbortSignal.timeout(120_000),
+  });
+}
+
+const observationPath = ({ project_id, observation_id }: Observation) =>
+  `/projects/${project_id}/observations/${observation_id}`;
+
+export const deleteObservation = (observation: Observation) =>
+  request<void>(observationPath(observation), { method: "DELETE" });
+
+export const observationPhotoUrl = (observation: Observation, photo: Photo) =>
+  `/api${observationPath(observation)}/photos/${photo.id}`;
+
+export const observationAudioUrl = (observation: Observation) =>
+  `/api${observationPath(observation)}/audio`;

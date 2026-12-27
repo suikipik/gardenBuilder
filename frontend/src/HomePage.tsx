@@ -59,6 +59,7 @@ export function HomePage() {
                 <a href={`#/projects/${project.id}${project.has_plan ? "/overview" : ""}`}>
                   {project.name}
                 </a>{" "}
+                <a href={`#/survey/${project.id}`}>Relevé sur place</a>{" "}
                 <small>modifié le {new Date(project.updated_at).toLocaleString("fr-FR")}</small>
               </li>
             ))}

@@ -20,7 +20,11 @@ export default defineConfig({
       command: "uv run uvicorn --factory app.main:create_app --port 8100",
       cwd: "../backend",
       url: `${api}/api/health`,
-      env: { GARDEN_DATA_DIR: join(tmpdir(), `garden-builder-e2e-${Date.now()}`) },
+      env: {
+        GARDEN_DATA_DIR: join(tmpdir(), `garden-builder-e2e-${Date.now()}`),
+        // Pas de modèle vocal à charger pendant les tests.
+        GARDEN_TRANSCRIPTION: "off",
+      },
     },
     {
       // Version compilée, dans un dossier à part : fonctionne même si `make dev` tourne.

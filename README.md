@@ -27,6 +27,21 @@ make dev
 - Santé de l'API : <http://127.0.0.1:8000/api/health>
 - Documentation de l'API : <http://127.0.0.1:8000/docs>
 
+## Sur le téléphone
+
+L'application s'installe sur le téléphone et fonctionne partout en 4G ou 5G, par un réseau privé [Tailscale](https://tailscale.com). Rien n'est publié sur Internet.
+
+```sh
+make telephone          # installe ou met à jour l'application ; affiche un QR code à scanner
+make claude-telephone   # garde Claude Code joignable depuis l'appli Claude du téléphone
+```
+
+- Prérequis : macOS, Tailscale connecté au même compte sur le Mac et le téléphone. Le Mac reste allumé, sur secteur, capot ouvert.
+- **Relevé sur place** : photos, mémo vocal transcrit sur le Mac, note et position. Sans réseau, les relevés restent dans le téléphone et partent quand la page est ouverte et que le réseau revient.
+- **Claude Code** : la session « Garden Builder » s'ouvre dans l'appli Claude, onglet Code. Demandez-lui de traiter vos relevés ou d'améliorer l'application, au clavier ou à la voix.
+- Le premier mémo peut télécharger le modèle Whisper, environ 1,6 Go.
+- Pour tout retirer : `scripts/telephone.sh --off` et `scripts/claude-telephone.sh --off`.
+
 ## Tests
 
 ```sh
@@ -47,6 +62,7 @@ make e2e                                            # tests navigateur
 - [x] Jalon 7 : les espèces identifiées deviennent réalistes ([analyse](docs/jalon-7-arbre-realiste.md))
 - [x] Jalon 8 : le terrain prend du relief ([analyse](docs/jalon-8-relief.md))
 - [x] Jalon 9 : le jardin pousse sous nos yeux, sur 10 ans ([analyse](docs/jalon-9-croissance-animee.md))
+- [x] Jalon 10 : le relevé se fait sur place, avec le téléphone ([analyse](docs/jalon-10-releve-terrain.md))
 
 ## Licence
 

@@ -7,6 +7,7 @@ Référence produit : `docs/specification.md`. Lire la section du jalon concern�
 - `make install`, `make dev`
 - `make check` : ruff, pytest, Vitest, types et build frontend (`make -j2 check` en parallèle)
 - `make e2e` : Playwright, sur des ports et des données dédiés
+- `make telephone` : installe ou met à jour le service du téléphone (port 8742, Tailscale 8443), sur les vraies données
 
 ## Conventions
 
@@ -16,5 +17,7 @@ Référence produit : `docs/specification.md`. Lire la section du jalon concern�
 - Les données métier ne dépendent ni de l'interface ni de Three.js ; le viewer est en lecture seule.
 - La simulation est déterministe et enregistre la version du moteur et la révision des entrées.
 - Un scénario ne modifie jamais sa référence ; un RenderSpec soumis est immuable.
+- Un relevé du terrain ne modifie jamais le jardin de lui-même. Sa position GPS ne sort pas de la base locale (skill `releve`).
+- L'accès distant passe par `tailscale serve`, jamais `tailscale funnel`.
 - Toute fonctionnalité est livrée avec ses tests. Ne jamais déclarer réussi un test non exécuté.
 - Interface et documentation en français, code en anglais.
