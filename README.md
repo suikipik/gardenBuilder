@@ -10,7 +10,6 @@ La [spécification du POC](docs/specification.md) fait référence ; les [contra
 
 - **Frontend** : React, TypeScript, Vite, Three.js
 - **Backend** : Python, FastAPI, Pydantic
-- **Tests** : pytest, Vitest, Playwright
 - **Stockage** : SQLite et fichiers locaux, dans `data/` (ou `GARDEN_DATA_DIR`)
 - **3D** : scènes glTF/GLB générées par le backend
 
@@ -42,17 +41,15 @@ make claude-telephone   # garde Claude Code joignable depuis l'appli Claude du t
 - Le premier mémo peut télécharger le modèle Whisper, environ 1,6 Go.
 - Pour tout retirer : `scripts/telephone.sh --off` et `scripts/claude-telephone.sh --off`.
 
-## Tests
+## Vérification
 
 ```sh
-make check                                          # lint, tests unitaires, types et build frontend
-cd frontend && npx playwright install chromium      # une seule fois
-make e2e                                            # tests navigateur
+make check   # lint, types et build frontend
 ```
 
 ## Avancement
 
-- [x] Socle : frontend, backend, tests, CI
+- [x] Socle : frontend, backend
 - [x] Jalon 1 : une photo devient un jardin
 - [x] Jalon 2 : un plan contient des plantes
 - [x] Jalon 3 : le jardin évolue

@@ -1,4 +1,4 @@
-.PHONY: install dev dev-api dev-web check check-api check-web e2e telephone claude-telephone
+.PHONY: install dev dev-api dev-web check check-api check-web telephone claude-telephone
 
 install:
 	cd backend && uv sync --locked
@@ -17,13 +17,10 @@ dev-web:
 check: check-api check-web
 
 check-api:
-	cd backend && uv run ruff check . && uv run ruff format --check . && uv run pytest
+	cd backend && uv run ruff check . && uv run ruff format --check .
 
 check-web:
-	cd frontend && npm test && npm run build
-
-e2e:
-	cd frontend && npm run test:e2e
+	cd frontend && npm run build
 
 # Application sur le téléphone, par Tailscale ; à relancer pour la mettre à jour.
 telephone:

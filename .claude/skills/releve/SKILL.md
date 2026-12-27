@@ -23,6 +23,6 @@ Le GPS du téléphone est celui du photographe, à quelques mètres près. L'app
 
 ## Améliorer l'application depuis le téléphone
 
-1. Travailler dans un worktree et une branche, avec les tests (`make check`, et `make e2e` si l'interface change).
+1. Travailler dans un worktree et une branche et lancer `make check`.
 2. Résumer le résultat. Commiter, fusionner et pousser seulement avec l'accord de l'utilisateur ; le dépôt est public.
 3. Une fois le changement dans `main` : `scripts/telephone.sh` sauvegarde la base, recompile et redémarre l'application. L'appli du téléphone se met à jour à la réouverture.

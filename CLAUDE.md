@@ -5,8 +5,7 @@ Référence produit : `docs/specification.md`. Lire la section du jalon concern�
 ## Commandes
 
 - `make install`, `make dev`
-- `make check` : ruff, pytest, Vitest, types et build frontend (`make -j2 check` en parallèle)
-- `make e2e` : Playwright, sur des ports et des données dédiés
+- `make check` : ruff, types et build frontend (`make -j2 check` en parallèle)
 - `make telephone` : installe ou met à jour le service du téléphone (port 8742, machine Tailscale « jardin »), sur les vraies données
 
 ## Conventions
@@ -19,5 +18,5 @@ Référence produit : `docs/specification.md`. Lire la section du jalon concern�
 - Un scénario ne modifie jamais sa référence ; un RenderSpec soumis est immuable.
 - Un relevé du terrain ne modifie jamais le jardin de lui-même. Sa position GPS ne sort pas de la base locale (skill `releve`).
 - L'accès distant passe par `tailscale serve`, jamais `tailscale funnel`.
-- Toute fonctionnalité est livrée avec ses tests. Ne jamais déclarer réussi un test non exécuté.
+- POC : la vitesse passe avant la qualité pour l'instant. Pas de tests automatisés ni de CI, même si la spécification en demande ; `make check` et un essai rapide suffisent. Ne jamais déclarer vérifié ce qui n'a pas été essayé.
 - Interface et documentation en français, code en anglais.
