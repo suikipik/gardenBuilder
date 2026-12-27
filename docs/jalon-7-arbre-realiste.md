@@ -2,6 +2,19 @@
 
 ## Réalisé
 
+| Espèce | Ce qui la fait reconnaître | Code |
+|---|---|---|
+| Bouleau verruqueux | Écorce blanche, rameaux retombants, feuilles triangulaires dentées | `trees.py` |
+| Saule cendré | Buisson en dôme à tiges multiples, feuilles ovales gris-vert | `shrubs.py` |
+| Genêt à balais | Tiges vertes dressées, fleurs jaunes | `shrubs.py` |
+| Jonc diffus | Touffes de tiges rondes, inflorescences brunes sur le côté | `covers.py` |
+| Fougère aigle | Frondes triangulaires divisées, sur de longs pétioles | `covers.py` |
+| Ronce | Tiges arquées entremêlées, folioles dentées, quelques fleurs | `covers.py` |
+
+La saison représentée est la fin du printemps, quand le genêt fleurit et que le bouleau est en feuilles. Un arbuste bien plus large que haut, comme la « bande de genêts » de 8 m, devient un fourré de plusieurs pieds. Les plantes « à identifier » et les espèces absentes du jardin (chêne, aulne, saule blanc, noisetier) gardent une forme simple.
+
+### Pourquoi une génération par programme
+
 Le bouleau est généré par le worker (`backend/app/trees.py`), avec une écorce CC0 et des feuilles dessinées. **C'est la solution de secours prévue plus bas**, retenue parce qu'aucune bibliothèque gratuite vérifiée ne fournit de bouleau utilisable ici :
 
 - PlantCatalog n'en a pas et demande sans doute un PC Windows ;
@@ -11,13 +24,13 @@ Le bouleau est généré par le worker (`backend/app/trees.py`), avec une écorc
 | Mesure | Résultat |
 |---|---|
 | Dimensions aux quatre horizons | À moins de 5 % de la simulation |
-| Triangles, de 8 à 12,8 m | 67 000 à 95 000 |
-| Scène « Les marres » complète | 4,6 à 5,9 Mo, produite en moins d'une seconde |
-| Navigation près du bouleau (Apple M4 Pro, 2500 × 1280) | 16,8 ms par image, soit 60 images/s |
+| Triangles par plante | 100 000 au plus (vérifié par test) |
+| Scène « Les marres » complète | 18 à 20 Mo, produite en 2,5 s environ |
+| Navigation près du genêt ou du saule (Apple M4 Pro, 2500 × 1280) | 16,7 ms par image, soit 60 images/s |
 
 Ce qui diffère de la proposition : pas de bibliothèque locale `data/assets/` ni de script Blender, inutiles tant qu'aucun modèle n'est acheté. Le GLB sait déjà porter normales, UV, textures et découpe, dont un modèle importé aura besoin.
 
-Limites : été seulement ; pas de lumière à travers les feuilles ; au-delà d'environ 11 m, les feuilles s'agrandissent pour borner le fichier (environ 25 % à T+10, presque le double sur un bouleau adulte de 20 m). Rendu validé par l'utilisateur le 27 décembre 2026.
+Limites : une seule saison ; quand un fourré de genêts grandit, ses pieds se réorganisent ; pas de lumière à travers les feuilles ; au-delà d'environ 11 m, les feuilles s'agrandissent pour borner le fichier (environ 25 % à T+10, presque le double sur un bouleau adulte de 20 m). Bouleau validé par l'utilisateur le 27 décembre 2026.
 
 ## Analyse initiale
 
@@ -135,6 +148,8 @@ Cibles estimées, à mesurer dès la première étape. Les modèles PlantCatalog
 - **Manuel** : captures aux trois distances. Un test automatique ne prouve pas le réalisme.
 
 ## Suite : les autres plantes
+
+Lots A et B réalisés dans ce jalon, sauf le noisetier.
 
 | Lot | Plantes | Présentes | Travail |
 |---|---|---|---|

@@ -8,10 +8,11 @@ import pytest
 from PIL import Image
 
 from app.catalog import SPECIES
+from app.growth import Mesh
 from app.models import RenderPlant
 from app.scene import build_scene
 from app.simulation import HORIZONS_YEARS, grow
-from app.trees import BIRCH, Mesh, _skeleton, build_tree
+from app.trees import BIRCH, _skeleton, build_tree
 from tests.test_renders import SPEC, read_glb
 
 HASH_SCENE = """

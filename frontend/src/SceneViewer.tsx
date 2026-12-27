@@ -260,8 +260,8 @@ export default function SceneViewer({ render }: { render: Render }) {
       </div>
       <div className="scene" ref={container} role="img" aria-label="Scène 3D du jardin" />
       <p className="hint">
-        Glissez pour tourner, molette pour zoomer, clic droit pour déplacer. Le bouleau a
-        l'aspect indicatif de son espèce, les autres volumes sont schématiques ; positions,
+        Glissez pour tourner, molette pour zoomer, clic droit pour déplacer. Les plantes
+        détaillées ont l'aspect indicatif de leur espèce, les autres volumes sont schématiques ; positions,
         hauteurs, couronnes et soleil sont ceux de la simulation.
       </p>
     </>

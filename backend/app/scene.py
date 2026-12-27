@@ -14,8 +14,9 @@ from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 
 from app.assets import ASSETS, Material, Vertex, revolve
+from app.growth import Mesh
 from app.models import RenderSpec
-from app.trees import TREES, Mesh, build_tree
+from app.plants import DETAILED
 
 GENERATOR_VERSION = "0.2.0"
 
@@ -181,10 +182,11 @@ class _Glb:
                 },
             }
         surface = {
-            "baseColorTexture": self._texture(material.color_image),
             "metallicFactor": 0,
             "roughnessFactor": material.roughness,
         }
+        if material.color_image:
+            surface["baseColorTexture"] = self._texture(material.color_image)
         if material.roughness_image:
             surface["metallicRoughnessTexture"] = self._texture(material.roughness_image)
         result = {"name": material.name, "pbrMetallicRoughness": surface}
@@ -285,9 +287,9 @@ def build_scene(spec: RenderSpec) -> bytes:
         key = plant.asset_key
         x, y = plant.position_m
         placement = {"translation": [x, 0, -y], "extras": {"plant_id": plant.plant_id}}
-        if key in TREES:
-            # Construit à sa taille : ni les feuilles ni l'écorce ne sont étirées.
-            parts = build_tree(TREES[key], plant.plant_id, plant.height_m, plant.crown_diameter_m)
+        if key in DETAILED:
+            # Construite à sa taille : ni les feuilles ni l'écorce ne sont étirées.
+            parts = DETAILED[key](plant.plant_id, plant.height_m, plant.crown_diameter_m)
             glb.add_node(plant.name, glb.add_textured_mesh(key, parts), **placement)
             continue
         if key not in ASSETS:

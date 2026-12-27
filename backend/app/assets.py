@@ -1,7 +1,7 @@
 """Catalogue des modèles 3D : modèle de chaque espèce, matériaux et formes simples.
 
 Une forme simple est une surface de révolution dans un volume unité : 1 m de haut, 1 m de
-diamètre, posée en y = 0. Les arbres détaillés sont décrits dans `app.trees`.
+diamètre, posée en y = 0. Les plantes détaillées sont dans `app.plants`.
 Changer une forme ou une couleur impose d'incrémenter `ASSET_CATALOG_VERSION`.
 """
 
@@ -10,17 +10,18 @@ from typing import NamedTuple
 
 from app.catalog import SPECIES
 
-ASSET_CATALOG_VERSION = "0.2.0"
+ASSET_CATALOG_VERSION = "0.3.0"
 SEGMENTS = 10
 
 Vertex = tuple[float, float, float]
 
 
 class Material(NamedTuple):
-    """Matière texturée. Les images sont dans `app/textures/`."""
+    """Matière d'une plante détaillée. Les images sont dans `app/textures/`."""
 
     name: str
-    color_image: str
+    # Sans image, la teinte des sommets suffit.
+    color_image: str | None = None
     normal_image: str | None = None
     roughness_image: str | None = None
     roughness: float = 1
@@ -63,6 +64,11 @@ ASSETS: dict[str, tuple[Part, ...]] = {
 
 _BY_SPECIES = {
     "betula-pendula": "betula-pendula-01",
+    "cytisus-scoparius": "cytisus-scoparius-01",
+    "juncus-effusus": "juncus-effusus-01",
+    "pteridium-aquilinum": "pteridium-aquilinum-01",
+    "rubus-fruticosus": "rubus-fruticosus-01",
+    "salix-cinerea": "salix-cinerea-01",
     "conifer-unknown": "conifer-proxy-01",
 }
 

@@ -44,7 +44,7 @@ make e2e                                            # tests navigateur
 - [x] Jalon 4 : un scénario compare deux futurs
 - [x] Jalon 5 : un état devient une scène 3D
 - [x] Jalon 6 : le parcours est reproductible
-- [x] Jalon 7 : une essence devient réaliste, le bouleau ([analyse](docs/jalon-7-arbre-realiste.md))
+- [x] Jalon 7 : les espèces identifiées deviennent réalistes ([analyse](docs/jalon-7-arbre-realiste.md))
 
 ## Licence
 
