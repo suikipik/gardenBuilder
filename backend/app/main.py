@@ -10,10 +10,11 @@ from pydantic import BaseModel
 from app.catalog import CATALOG, Species
 from app.models import (
     Inventory,
+    Overview,
     PlanInput,
     Project,
     ProjectInput,
-    ProjectSummary,
+    ProjectListItem,
     Render,
     RenderInput,
     Scenario,
@@ -21,11 +22,12 @@ from app.models import (
     Simulation,
     SimulationInput,
 )
+from app.overview import build_overview
 from app.photos import MAX_PHOTO_BYTES, InvalidPhotoError, inspect_photo
 from app.store import ConflictError, NotFoundError, Store
 from app.worker import RenderWorker
 
-API_VERSION = "0.6.0"
+API_VERSION = "0.7.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -66,7 +68,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         return store.create(project.name)
 
     @app.get("/api/projects")
-    def list_projects() -> list[ProjectSummary]:
+    def list_projects() -> list[ProjectListItem]:
         return store.list()
 
     @app.get("/api/projects/{project_id}")
@@ -137,6 +139,16 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     def get_scene(project_id: str, render_id: str) -> FileResponse:
         path = store.scene_path(project_id, render_id)
         return FileResponse(path, media_type="model/gltf-binary")
+
+    @app.get("/api/projects/{project_id}/overview")
+    def get_overview(project_id: str) -> Overview:
+        return build_overview(store.snapshot(project_id), store.render_dir, API_VERSION)
+
+    @app.post("/api/projects/{project_id}/replay", status_code=202)
+    def replay(project_id: str) -> Overview:
+        store.replay(project_id)
+        worker.notify()
+        return get_overview(project_id)
 
     @app.get("/api/species")
     def list_species() -> list[Species]:

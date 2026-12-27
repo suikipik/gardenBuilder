@@ -2,7 +2,7 @@
 
 Simulateur évolutif de jardin : une photo devient un plan, le plan un jardin inventorié, le jardin évolue dans une simulation simplifiée, une variante est comparée, puis un état est rendu en 3D.
 
-> **État : jalon 5 sur 6.** On peut créer un jardin, importer une photo, tracer la parcelle et ses zones, fixer l'échelle et le nord, mesurer une distance, inventorier les plantes, puis estimer leur croissance, leurs ombres et leurs recouvrements à 1, 5 et 10 ans, et comparer ce futur à celui d'une variante avec une plante de plus, puis explorer un de ces états en 3D. Tout est retrouvé à la réouverture. La suite du parcours n'est pas encore implémentée.
+> **État : jalon 6 sur 6, le parcours du POC est complet.** On peut créer un jardin, importer une photo, tracer la parcelle et ses zones, fixer l'échelle et le nord, mesurer une distance, inventorier les plantes, puis estimer leur croissance, leurs ombres et leurs recouvrements à 1, 5 et 10 ans, et comparer ce futur à celui d'une variante avec une plante de plus, puis explorer un de ces états en 3D. Tout est retrouvé à la réouverture : une page de synthèse relie chaque résultat à sa source, signale ceux qui sont à refaire et permet de tout recalculer.
 
 La [spécification du POC](docs/specification.md) fait référence ; les [contrats de données](docs/contrats.md) décrivent les échanges entre couches. La stratégie est *Vertical Slice First* : relier d'abord toutes les étapes simplement, puis les enrichir.
 
@@ -43,7 +43,7 @@ make e2e                                            # tests navigateur
 - [x] Jalon 3 : le jardin évolue
 - [x] Jalon 4 : un scénario compare deux futurs
 - [x] Jalon 5 : un état devient une scène 3D
-- [ ] Jalon 6 : le parcours est reproductible
+- [x] Jalon 6 : le parcours est reproductible
 
 ## Licence
 

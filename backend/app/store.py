@@ -3,6 +3,7 @@
 import sqlite3
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -19,7 +20,7 @@ from app.models import (
     PlanInput,
     Plant,
     Project,
-    ProjectSummary,
+    ProjectListItem,
     Render,
     RenderPlant,
     RenderSpec,
@@ -37,6 +38,18 @@ class NotFoundError(Exception):
 
 class ConflictError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """Tout ce qui est enregistré pour un projet, lu dans une même transaction."""
+
+    project: Project
+    simulations: tuple[Simulation, ...]
+    scenarios: tuple[Scenario, ...]
+    # Résultats remplacés lors d'une relance de scénario.
+    past_scenarios: tuple[Scenario, ...]
+    renders: tuple[Render, ...]
 
 
 def _recalibrate(plants: Iterable[Plant], old: Calibration, new: Calibration) -> None:
@@ -160,6 +173,17 @@ class Store:
                 )
                 """
             )
+            # Un scénario relancé garde ici ses anciens résultats : des rendus peuvent en venir.
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS past_scenarios (
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    scenario_id TEXT NOT NULL REFERENCES scenarios (scenario_id),
+                    project_id TEXT NOT NULL REFERENCES projects (id),
+                    data TEXT NOT NULL
+                )
+                """
+            )
             # Table de résultats et file de tâches du worker. `spec` n'est jamais modifié.
             db.execute(
                 """
@@ -237,13 +261,14 @@ class Store:
             )
         return project
 
-    def list(self) -> list[ProjectSummary]:
+    def list(self) -> list[ProjectListItem]:
         with self._transaction() as db:
             rows = db.execute(
-                "SELECT id, name, created_at, updated_at, revision FROM projects"
+                "SELECT id, name, created_at, updated_at, revision, plan IS NOT NULL AS has_plan"
+                " FROM projects"
                 " ORDER BY updated_at DESC"
             ).fetchall()
-        return [ProjectSummary(**dict(row)) for row in rows]
+        return [ProjectListItem(**dict(row)) for row in rows]
 
     def get(self, project_id: str) -> Project:
         with self._transaction() as db:
@@ -305,11 +330,15 @@ class Store:
         project = self.get(project_id)
         simulation = _simulate(project, project.inventory, parameters)
         with self._transaction() as db:
-            db.execute(
-                "INSERT INTO simulations (project_id, data) VALUES (?, ?)",
-                (project.id, simulation.model_dump_json()),
-            )
+            self._insert_simulation(db, simulation)
         return simulation
+
+    @staticmethod
+    def _insert_simulation(db: sqlite3.Connection, simulation: Simulation) -> None:
+        db.execute(
+            "INSERT INTO simulations (project_id, data) VALUES (?, ?)",
+            (simulation.project_id, simulation.model_dump_json()),
+        )
 
     def latest_simulation(self, project_id: str) -> Simulation | None:
         with self._transaction() as db:
@@ -321,9 +350,12 @@ class Store:
         return Simulation.model_validate_json(row["data"]) if row else None
 
     @staticmethod
-    def _load_scenarios(db: sqlite3.Connection, project_id: str) -> tuple[Scenario, ...]:
+    def _load_scenarios(
+        db: sqlite3.Connection, project_id: str, *, past: bool = False
+    ) -> tuple[Scenario, ...]:
+        table = "past_scenarios" if past else "scenarios"
         rows = db.execute(
-            "SELECT data FROM scenarios WHERE project_id = ? ORDER BY sequence", (project_id,)
+            f"SELECT data FROM {table} WHERE project_id = ? ORDER BY sequence", (project_id,)
         ).fetchall()
         return tuple(Scenario.model_validate_json(row["data"]) for row in rows)
 
@@ -366,10 +398,23 @@ class Store:
                     break
             else:
                 raise NotFoundError("Scénario introuvable.")
-            scenario = previous.model_copy(
-                update={**dict(definition), **_run_scenario(project, definition)}
-            )
-            self._save_scenario(db, scenario)
+            return self._rerun_scenario(db, project, previous, definition)
+
+    def _rerun_scenario(
+        self,
+        db: sqlite3.Connection,
+        project: Project,
+        previous: Scenario,
+        definition: ScenarioInput,
+    ) -> Scenario:
+        scenario = previous.model_copy(
+            update={**dict(definition), **_run_scenario(project, definition)}
+        )
+        db.execute(
+            "INSERT INTO past_scenarios (scenario_id, project_id, data) VALUES (?, ?, ?)",
+            (previous.scenario_id, project.id, previous.model_dump_json()),
+        )
+        self._save_scenario(db, scenario)
         return scenario
 
     def render_dir(self, render_id: str) -> Path:
@@ -413,7 +458,10 @@ class Store:
         ).fetchone()
         if row:
             return Simulation.model_validate_json(row["data"]), None
-        for scenario in self._load_scenarios(db, project_id):
+        for scenario in (
+            *self._load_scenarios(db, project_id),
+            *self._load_scenarios(db, project_id, past=True),
+        ):
             if scenario.variant.simulation_id == simulation_id:
                 return scenario.variant, scenario
             if scenario.reference.simulation_id == simulation_id:
@@ -438,10 +486,59 @@ class Store:
     def renders(self, project_id: str) -> tuple[Render, ...]:
         with self._transaction() as db:
             self._load(db, project_id)
-            rows = db.execute(
-                "SELECT * FROM renders WHERE project_id = ? ORDER BY sequence", (project_id,)
-            ).fetchall()
+            return self._load_renders(db, project_id)
+
+    def _load_renders(self, db: sqlite3.Connection, project_id: str) -> tuple[Render, ...]:
+        rows = db.execute(
+            "SELECT * FROM renders WHERE project_id = ? ORDER BY sequence", (project_id,)
+        ).fetchall()
         return tuple(self._to_render(row) for row in rows)
+
+    def _snapshot(self, db: sqlite3.Connection, project_id: str) -> Snapshot:
+        project = self._load(db, project_id)
+        rows = db.execute(
+            "SELECT data FROM simulations WHERE project_id = ? ORDER BY sequence", (project_id,)
+        ).fetchall()
+        return Snapshot(
+            project=project,
+            simulations=tuple(Simulation.model_validate_json(row["data"]) for row in rows),
+            scenarios=self._load_scenarios(db, project_id),
+            past_scenarios=self._load_scenarios(db, project_id, past=True),
+            renders=self._load_renders(db, project_id),
+        )
+
+    def snapshot(self, project_id: str) -> Snapshot:
+        with self._transaction() as db:
+            return self._snapshot(db, project_id)
+
+    def replay(self, project_id: str) -> None:
+        """Refait simulation, scénarios et rendus sur le jardin actuel : tout, ou rien.
+
+        Les réglages sont repris de la dernière simulation et de chaque scénario. Chaque couple
+        (futur, horizon) déjà rendu est redemandé une fois. Les anciens résultats sont conservés.
+        """
+        with self._transaction() as db:
+            before = self._snapshot(db, project_id)
+            if not before.simulations and not before.scenarios:
+                raise ConflictError("Lancez d'abord une simulation ou un scénario.")
+            # Source des nouveaux rendus, par scénario ; None pour le jardin actuel.
+            sources: dict[str | None, tuple[Simulation, Scenario | None]] = {}
+            if before.simulations:
+                simulation = _simulate(
+                    before.project, before.project.inventory, before.simulations[-1].parameters
+                )
+                self._insert_simulation(db, simulation)
+                sources[None] = simulation, None
+            for previous in before.scenarios:
+                scenario = self._rerun_scenario(db, before.project, previous, previous)
+                sources[scenario.scenario_id] = scenario.variant, scenario
+            for scenario_id, horizon_years in dict.fromkeys(
+                (render.spec.scenario_id, render.spec.horizon_years) for render in before.renders
+            ):
+                if scenario_id in sources:
+                    simulation, scenario = sources[scenario_id]
+                    spec = _render_spec(simulation, horizon_years, scenario)
+                    self._queue_render(db, project_id, spec)
 
     def render(self, project_id: str, render_id: str) -> Render:
         with self._transaction() as db:

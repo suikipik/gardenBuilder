@@ -497,3 +497,11 @@ th.current {
 .renders button {
   text-align: left;
 }
+
+td.replaced {
+  color: var(--muted);
+}
+
+.outdated {
+  color: var(--danger);
+}

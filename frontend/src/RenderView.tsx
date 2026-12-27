@@ -6,42 +6,40 @@ import {
   listScenarios,
   type Project,
   type Render,
-  type RenderStatus,
   retryRender,
   type Simulation,
 } from "./api";
-import { formatNumber, horizonLabel } from "./labels";
+import {
+  formatNumber,
+  horizonLabel,
+  isPending,
+  REFERENCE,
+  RENDER_STATUS_LABELS as STATUS_LABELS,
+  renderTitle,
+} from "./labels";
 
 // Three.js n'est téléchargé que pour afficher une scène.
 const SceneViewer = lazy(() => import("./SceneViewer"));
 
-const POLL_MS = 700;
-
-const STATUS_LABELS: Record<RenderStatus, string> = {
-  queued: "En attente",
-  running: "En cours",
-  completed: "Terminé",
-  failed: "En erreur",
-};
-
-const REFERENCE = "Jardin actuel";
-
-const isPending = ({ status }: Render) => status === "queued" || status === "running";
-
-const titleOf = ({ spec }: Render) =>
-  `${spec.scenario_name ?? REFERENCE}, ${horizonLabel(spec.horizon_years)}`;
+export const POLL_MS = 700;
 
 interface Source {
   label: string;
   simulation: Simulation;
 }
 
-export function RenderView({ project }: { project: Project }) {
+interface Props {
+  project: Project;
+  /** Rendu à ouvrir ; le dernier par défaut. */
+  renderId?: string;
+}
+
+export function RenderView({ project, renderId }: Props) {
   const [sources, setSources] = useState<Source[]>();
   const [renders, setRenders] = useState<Render[]>([]);
   const [sourceId, setSourceId] = useState("");
   const [horizon, setHorizon] = useState(5);
-  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedId, setSelectedId] = useState(renderId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -64,7 +62,7 @@ export function RenderView({ project }: { project: Project }) {
         setSources(available);
         setSourceId(available[0]?.simulation.simulation_id ?? "");
         setRenders(saved);
-        setSelectedId(saved.at(-1)?.render_id);
+        setSelectedId((current) => current ?? saved.at(-1)?.render_id);
       })
       .catch((cause: Error) => {
         if (!signal.aborted) setError(cause.message);
@@ -187,7 +185,7 @@ export function RenderView({ project }: { project: Project }) {
                   aria-pressed={render === selected}
                   onClick={() => setSelectedId(render.render_id)}
                 >
-                  {titleOf(render)}
+                  {renderTitle(render.spec)}
                 </button>
                 <span>{STATUS_LABELS[render.status]}</span>
                 <small>{new Date(render.created_at).toLocaleString("fr-FR")}</small>
@@ -215,7 +213,7 @@ function SelectedRender({ render, busy, onRetry }: SelectedProps) {
 
   return (
     <section aria-label="Rendu sélectionné">
-      <h3>{titleOf(render)}</h3>
+      <h3>{renderTitle(render.spec)}</h3>
       {isPending(render) && (
         <p role="status">{STATUS_LABELS[render.status]} : la scène se prépare…</p>
       )}
