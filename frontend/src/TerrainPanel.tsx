@@ -2,7 +2,7 @@ import { useState } from "react";
 import { deleteTerrain, importTerrain, type Project } from "./api";
 import { type Point, toMeters } from "./geometry";
 import { formatNumber } from "./labels";
-import { exceedsTerrain, heightRange, parseGps } from "./terrain";
+import { heightRange, parseGps } from "./terrain";
 import { useSave } from "./useSave";
 
 /** Emplacement, en pixels de la photo, de chaque point GPS déjà placé. */
@@ -65,9 +65,6 @@ export function TerrainPanel({
             Dénivelé avec les abords : {formatNumber(heightRange(terrain))} m. Écart de calage :{" "}
             {formatNumber(terrain.fit_error_m)} m.
           </p>
-          {exceedsTerrain(plan.parcel.boundary, terrain) && (
-            <p role="alert">Le contour sort du relief : importez-le de nouveau.</p>
-          )}
           <button
             type="button"
             disabled={saving || planDirty}

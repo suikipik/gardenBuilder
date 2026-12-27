@@ -28,6 +28,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { type Render, sceneUrl } from "./api";
 import { sunDirection } from "./geometry";
 import { yearLabel } from "./labels";
+import { Help } from "./layout";
 
 /** Hauteur minimale de la caméra au-dessus d'un relief. */
 const EYE_M = 1.5;
@@ -333,6 +334,7 @@ export default function SceneViewer({ render }: { render: Render }) {
   if (error) return <p role="alert">{error}</p>;
   return (
     <>
+      <div className="scene" ref={container} role="img" aria-label="Scène 3D du jardin" />
       <div className="toolbar">
         <button type="button" onClick={() => show.current?.("oblique")}>
           Vue d'ensemble
@@ -383,12 +385,11 @@ export default function SceneViewer({ render }: { render: Render }) {
           <small>Croissance indicative, pas une prédiction.</small>
         </div>
       )}
-      <div className="scene" ref={container} role="img" aria-label="Scène 3D du jardin" />
-      <p className="hint">
+      <Help>
         Glissez pour tourner, molette pour zoomer, clic droit pour déplacer. Les plantes
         détaillées ont l'aspect indicatif de leur espèce, les autres volumes sont schématiques ; positions,
         hauteurs, couronnes et soleil sont ceux de la simulation.
-      </p>
+      </Help>
     </>
   );
 }

@@ -2,34 +2,37 @@ interface Props {
   label: string;
   savedLabel: string;
   state: { dirty: boolean; saving: boolean; error: string };
-  ready: boolean;
+  /** Ce qui empêche d'enregistrer, ou une chaîne vide. */
+  issue: string;
   /** Vrai si une version a déjà été enregistrée. */
   saved: boolean;
   onSave: () => void;
 }
 
-export function SaveBar({ label, savedLabel, state, ready, saved, onSave }: Props) {
+/** Reste collée en bas de l'écran tant qu'il y a quelque chose à enregistrer. */
+export function SaveBar({ label, savedLabel, state, issue, saved, onSave }: Props) {
   const { dirty, saving, error } = state;
+  const active = dirty || saving || issue !== "";
   return (
-    <>
+    <div className={active ? "savebar sticky" : "savebar"}>
+      {error && <p role="alert">{error}</p>}
       <div className="toolbar">
-        <button
-          type="button"
-          className="primary"
-          disabled={!ready || !dirty || saving}
-          onClick={onSave}
-        >
-          {label}
-        </button>
+        {active && (
+          <button
+            type="button"
+            className="primary"
+            disabled={issue !== "" || !dirty || saving}
+            onClick={onSave}
+          >
+            {label}
+          </button>
+        )}
         <span role="status">
           {saving
             ? "Enregistrement…"
-            : dirty
-              ? "Modifications non enregistrées"
-              : saved && savedLabel}
+            : issue || (dirty ? "Modifications non enregistrées" : saved && savedLabel)}
         </span>
       </div>
-      {error && <p role="alert">{error}</p>}
-    </>
+    </div>
   );
 }

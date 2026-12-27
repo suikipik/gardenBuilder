@@ -1,4 +1,4 @@
-import { type ChangeEvent, useEffect, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { getProject, type Project, uploadPhoto } from "./api";
 import { InventoryEditor } from "./InventoryEditor";
 import { OverviewView } from "./OverviewView";
@@ -8,6 +8,15 @@ import { ScenarioView } from "./ScenarioView";
 import { SimulationView } from "./SimulationView";
 
 export type Step = "plan" | "plants" | "simulation" | "scenarios" | "renders" | "overview";
+
+const STEPS: { step: Step; label: string }[] = [
+  { step: "plan", label: "1. Plan" },
+  { step: "plants", label: "2. Plantes" },
+  { step: "simulation", label: "3. Évolution" },
+  { step: "scenarios", label: "4. Scénarios" },
+  { step: "renders", label: "5. 3D" },
+  { step: "overview", label: "Synthèse" },
+];
 
 interface Props {
   id: string;
@@ -20,6 +29,16 @@ export function ProjectPage({ id, step, itemId }: Props) {
   const [project, setProject] = useState<Project>();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const steps = useRef<HTMLElement>(null);
+  const hasPlan = Boolean(project?.plan);
+
+  // Une étape s'ouvre sur sa vue, avec son lien visible dans la ligne qui défile.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    const nav = steps.current;
+    const link = nav?.querySelector<HTMLElement>("[aria-current]");
+    if (nav && link) nav.scrollLeft = link.offsetLeft - (nav.clientWidth - link.offsetWidth) / 2;
+  }, [step, hasPlan]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,47 +68,31 @@ export function ProjectPage({ id, step, itemId }: Props) {
 
   return (
     <>
-      <p>
-        <a href="#/">← Tous les jardins</a> · <a href={`#/survey/${id}`}>Relevé sur place</a> ·{" "}
-        <a href={`#/assistant/${id}`}>Parler à Claude</a>
-      </p>
-      {project && <h1>{project.name}</h1>}
+      <header className="topbar">
+        <div className="topline">
+          <a href="#/" aria-label="Tous les jardins">
+            ←
+          </a>
+          <h1>{project?.name}</h1>
+          <a href={`#/survey/${id}`}>Relevé</a>
+          <a href={`#/assistant/${id}`}>Claude</a>
+        </div>
+        {hasPlan && (
+          <nav className="steps" aria-label="Étapes" ref={steps}>
+            {STEPS.map(({ step: each, label }) => (
+              <a
+                key={each}
+                href={`#/projects/${id}${each === "plan" ? "" : `/${each}`}`}
+                aria-current={step === each ? "step" : undefined}
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
+        )}
+      </header>
       {error && <p role="alert">{error}</p>}
       {!project && !error && <p>Chargement…</p>}
-      {project?.plan && (
-        <nav className="toolbar" aria-label="Étapes">
-          <a href={`#/projects/${id}`} aria-current={step === "plan" ? "step" : undefined}>
-            1. Plan
-          </a>
-          <a href={`#/projects/${id}/plants`} aria-current={step === "plants" ? "step" : undefined}>
-            2. Plantes
-          </a>
-          <a
-            href={`#/projects/${id}/simulation`}
-            aria-current={step === "simulation" ? "step" : undefined}
-          >
-            3. Évolution
-          </a>
-          <a
-            href={`#/projects/${id}/scenarios`}
-            aria-current={step === "scenarios" ? "step" : undefined}
-          >
-            4. Scénarios
-          </a>
-          <a
-            href={`#/projects/${id}/renders`}
-            aria-current={step === "renders" ? "step" : undefined}
-          >
-            5. 3D
-          </a>
-          <a
-            href={`#/projects/${id}/overview`}
-            aria-current={step === "overview" ? "step" : undefined}
-          >
-            Synthèse
-          </a>
-        </nav>
-      )}
       {project && !project.plan && (
         <section>
           <label>

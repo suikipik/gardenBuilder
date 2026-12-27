@@ -17,6 +17,7 @@ import {
   RENDER_STATUS_LABELS as STATUS_LABELS,
   renderTitle,
 } from "./labels";
+import { EditPanel, showResults, StepHead } from "./layout";
 
 // Three.js n'est téléchargé que pour afficher une scène.
 const SceneViewer = lazy(() => import("./SceneViewer"));
@@ -47,6 +48,8 @@ export function RenderView({ project, renderId }: Props) {
   const [selectedId, setSelectedId] = useState(renderId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  /** Choix de l'utilisateur ; sinon la saisie est ouverte tant qu'il n'y a aucun rendu. */
+  const [editing, setEditing] = useState<boolean>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -110,6 +113,7 @@ export function RenderView({ project, renderId }: Props) {
       setError((cause as Error).message);
     } finally {
       setBusy(false);
+      showResults();
     }
   }
 
@@ -120,11 +124,10 @@ export function RenderView({ project, renderId }: Props) {
 
   return (
     <section>
-      <h2>Scène 3D</h2>
-      <p className="hint">
+      <StepHead title="Scène 3D">
         Choisissez un futur déjà calculé et un horizon. La scène est fabriquée en arrière-plan, puis
         reste consultable ici.
-      </p>
+      </StepHead>
       {error && <p role="alert">{error}</p>}
       {!sources && !error && <p>Chargement…</p>}
       {sources?.length === 0 && (
@@ -133,8 +136,50 @@ export function RenderView({ project, renderId }: Props) {
           montre un état calculé.
         </p>
       )}
+      {source && source.simulation.input_revision !== project.revision && (
+        <p className="outdated">
+          Le jardin a changé depuis le calcul « {source.label} » : relancez-le à l'étape{" "}
+          {source.label === REFERENCE ? "Évolution" : "Scénarios"} pour une scène à jour.
+        </p>
+      )}
+      {renders.length > 0 && (
+        <div className="reading">
+          {selected ? (
+            <SelectedRender
+              key={selected.render_id}
+              render={selected}
+              busy={busy}
+              onRetry={() => submit(retryRender(selected))}
+            />
+          ) : (
+            <p>Choisissez un rendu dans la liste.</p>
+          )}
+          <div>
+            <h3>Rendus ({renders.length})</h3>
+            <ul className="inventory renders">
+              {renders.toReversed().map((render) => (
+                <li key={render.render_id}>
+                  <button
+                    type="button"
+                    aria-pressed={render === selected}
+                    onClick={() => setSelectedId(render.render_id)}
+                  >
+                    {titleOf(render)}
+                  </button>
+                  <span>{STATUS_LABELS[render.status]}</span>
+                  <small>{new Date(render.created_at).toLocaleString("fr-FR")}</small>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
       {source && (
-        <>
+        <EditPanel
+          title="Générer une scène"
+          open={editing ?? renders.length === 0}
+          onOpen={setEditing}
+        >
           <div className="toolbar">
             <label>
               Futur à représenter
@@ -178,41 +223,7 @@ export function RenderView({ project, renderId }: Props) {
               {source.label === REFERENCE ? "Évolution" : "Scénarios"}.
             </p>
           )}
-          {source.simulation.input_revision !== project.revision && (
-            <p className="hint">
-              Le jardin a changé depuis ce calcul : relancez-le à l'étape{" "}
-              {source.label === REFERENCE ? "Évolution" : "Scénarios"} pour une scène à jour.
-            </p>
-          )}
-        </>
-      )}
-      {selected && (
-        <SelectedRender
-          key={selected.render_id}
-          render={selected}
-          busy={busy}
-          onRetry={() => submit(retryRender(selected))}
-        />
-      )}
-      {renders.length > 0 && (
-        <>
-          <h3>Rendus ({renders.length})</h3>
-          <ul className="inventory renders">
-            {renders.toReversed().map((render) => (
-              <li key={render.render_id}>
-                <button
-                  type="button"
-                  aria-pressed={render === selected}
-                  onClick={() => setSelectedId(render.render_id)}
-                >
-                  {titleOf(render)}
-                </button>
-                <span>{STATUS_LABELS[render.status]}</span>
-                <small>{new Date(render.created_at).toLocaleString("fr-FR")}</small>
-              </li>
-            ))}
-          </ul>
-        </>
+        </EditPanel>
       )}
     </section>
   );

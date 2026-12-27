@@ -12,6 +12,7 @@ import { Drawing } from "./Drawing";
 import { metersPerPixel, type Point, toMeters, toPixels } from "./geometry";
 import { within } from "./InventoryEditor";
 import { describeAlert, horizonLabel, SUNS } from "./labels";
+import { EditPanel, showResults, StepHead } from "./layout";
 import { PhotoCanvas } from "./PhotoCanvas";
 import { crownBounds, PlanView } from "./PlanView";
 import { FlatShadowHint, HorizonPicker, SunSelect } from "./simulationControls";
@@ -89,6 +90,8 @@ export function ScenarioView({ project, active }: Props) {
   const [horizon, setHorizon] = useState(5);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
+  /** Choix de l'utilisateur ; sinon la saisie est ouverte pour un scénario jamais calculé. */
+  const [editing, setEditing] = useState<boolean>();
 
   const hasPlants = project.inventory.plants.length > 0;
 
@@ -137,6 +140,7 @@ export function ScenarioView({ project, active }: Props) {
   function open(next: Draft) {
     setDraft(next);
     setDirty(false);
+    setEditing(undefined);
     setError("");
   }
 
@@ -186,6 +190,7 @@ export function ScenarioView({ project, active }: Props) {
       setError((cause as Error).message);
     } finally {
       setBusy(false);
+      showResults();
     }
   }
 
@@ -194,17 +199,16 @@ export function ScenarioView({ project, active }: Props) {
     if (issue) return issue;
     if (!scenario) return "Scénario prêt à être calculé.";
     if (dirty) return "Scénario modifié : relancez le calcul.";
-    if (outdated) return "Le jardin a changé depuis ce calcul : relancez le scénario.";
+    if (outdated) return "Scénario à relancer";
     return "Scénario à jour";
   }
 
   return (
     <section>
-      <h2>Scénarios</h2>
-      <p className="hint">
+      <StepHead title="Scénarios">
         Ajoutez une plante candidate dans une copie du jardin et comparez les deux évolutions. Votre
         jardin enregistré n'est jamais modifié.
-      </p>
+      </StepHead>
       {error && <p role="alert">{error}</p>}
       {!draft && !error && <p>Chargement…</p>}
       {draft && catalog.length > 0 && (
@@ -230,7 +234,23 @@ export function ScenarioView({ project, active }: Props) {
               + Nouveau scénario
             </button>
           </div>
-          <fieldset className="editor" disabled={busy}>
+          {outdated && (
+            <p className="outdated">Le jardin a changé depuis ce calcul : relancez le scénario.</p>
+          )}
+          {scenario && (
+            <Comparison
+              scenario={scenario}
+              catalog={catalog}
+              horizon={horizon}
+              onHorizon={setHorizon}
+            />
+          )}
+          <EditPanel
+            title={scenario ? "Modifier le scénario" : "Nouveau scénario"}
+            open={editing ?? !scenario}
+            onOpen={setEditing}
+            disabled={busy}
+          >
             <div className="settings">
               <div inert={busy}>
                 <CandidateCanvas
@@ -285,28 +305,27 @@ export function ScenarioView({ project, active }: Props) {
                   </label>
                 </div>
                 <SunSelect value={draft.sun} onChange={(sun) => update({ sun })} />
-                <div className="toolbar">
-                  <button type="button" className="primary" disabled={issue !== ""} onClick={run}>
-                    {scenario ? "Relancer le scénario" : "Calculer le scénario"}
-                  </button>
-                  {dirty && (
-                    <button type="button" onClick={cancel}>
-                      Annuler les modifications
-                    </button>
-                  )}
-                </div>
-                <span role="status">{status()}</span>
               </div>
             </div>
-          </fieldset>
-          {scenario && (
-            <Comparison
-              scenario={scenario}
-              catalog={catalog}
-              horizon={horizon}
-              onHorizon={setHorizon}
-            />
-          )}
+          </EditPanel>
+          <div className={dirty || !scenario ? "savebar sticky" : "savebar"}>
+            <div className="toolbar">
+              <button
+                type="button"
+                className="primary"
+                disabled={busy || issue !== ""}
+                onClick={run}
+              >
+                {scenario ? "Relancer le scénario" : "Calculer le scénario"}
+              </button>
+              {dirty && (
+                <button type="button" disabled={busy} onClick={cancel}>
+                  Annuler les modifications
+                </button>
+              )}
+              <span role="status">{status()}</span>
+            </div>
+          </div>
         </>
       )}
     </section>
@@ -405,7 +424,6 @@ function Comparison({ scenario, catalog, horizon, onHorizon }: ComparisonProps) 
   return (
     <>
       <h3>Comparaison : {scenario.name}</h3>
-      <FlatShadowHint parcel={reference.parcel} />
       <HorizonPicker
         states={reference.states}
         value={referenceState.horizon_years}
@@ -456,6 +474,7 @@ function Comparison({ scenario, catalog, horizon, onHorizon }: ComparisonProps) 
           </tbody>
         </table>
       </div>
+      <FlatShadowHint parcel={reference.parcel} />
       <h4>
         Nouvelles alertes, {when} ({added.length})
       </h4>

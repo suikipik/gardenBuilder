@@ -27,6 +27,8 @@ interface Props {
   highlightedIds?: (string | undefined)[];
   /** Cadre sur la parcelle et les plantes ; les zones qui débordent sont coupées. */
   focusParcel?: boolean;
+  /** Légende dépliée, à côté du plan si la largeur le permet. */
+  wide?: boolean;
   onSelect?: (id: string) => void;
   onHover?: (id?: string) => void;
 }
@@ -38,6 +40,7 @@ export function PlanView({
   frame = [],
   highlightedIds = [],
   focusParcel = false,
+  wide = false,
   onSelect,
   onHover,
 }: Props) {
@@ -92,7 +95,7 @@ export function PlanView({
   );
 
   return (
-    <figure className="plan">
+    <figure className={wide ? "plan wide" : "plan"}>
       <svg
         role="img"
         aria-label="Plan 2D de la parcelle"
@@ -239,40 +242,45 @@ export function PlanView({
           <path d="M0 -5 L3 4 L0 2 L-3 4 Z" />
         </g>
       </svg>
-      <figcaption>
-        Surface : {formatNumber(area(parcel.boundary))} m². Grille en mètres, un carreau ={" "}
-        {label(step)} m. La flèche indique le nord.
-      </figcaption>
-      {terrain && (
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={showContours}
-            onChange={(event) => setShowContours(event.target.checked)}
-          />
-          Courbes de niveau tous les {label(contourStep(terrain))} m, depuis le point le plus bas
-          (relief indicatif)
-        </label>
-      )}
-      <ul className="legend">
-        {kinds.map((kind) => (
-          <li key={kind} className={kind}>
-            {KIND_LABEL[kind]}
-          </li>
-        ))}
-        {plants.some((plant) => plant.shadow_offset_m) && <li className="shadow">Ombre indicative</li>}
-        {parcel.zones.map((zone, index) => (
-          <li key={zone.id} className={zone.type}>
-            {letter(index)}. {ZONE_LABELS[zone.type]} : {formatNumber(area(zone.polygon))} m²
-          </li>
-        ))}
-        {parcel.watercourses.map((watercourse, index) => (
-          <li key={watercourse.id} className="stream">
-            {letter(parcel.zones.length + index)}. Ruisseau :{" "}
-            {formatNumber(pathLength(watercourse.path))} m de long
-          </li>
-        ))}
-      </ul>
+      <details open={wide}>
+        <summary>Légende</summary>
+        <p className="hint">
+          Surface : {formatNumber(area(parcel.boundary))} m². Grille en mètres, un carreau ={" "}
+          {label(step)} m. La flèche indique le nord.
+        </p>
+        {terrain && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={showContours}
+              onChange={(event) => setShowContours(event.target.checked)}
+            />
+            Courbes de niveau tous les {label(contourStep(terrain))} m, depuis le point le plus bas
+            (relief indicatif)
+          </label>
+        )}
+        <ul className="legend">
+          {kinds.map((kind) => (
+            <li key={kind} className={kind}>
+              {KIND_LABEL[kind]}
+            </li>
+          ))}
+          {plants.some((plant) => plant.shadow_offset_m) && (
+            <li className="shadow">Ombre indicative</li>
+          )}
+          {parcel.zones.map((zone, index) => (
+            <li key={zone.id} className={zone.type}>
+              {letter(index)}. {ZONE_LABELS[zone.type]} : {formatNumber(area(zone.polygon))} m²
+            </li>
+          ))}
+          {parcel.watercourses.map((watercourse, index) => (
+            <li key={watercourse.id} className="stream">
+              {letter(parcel.zones.length + index)}. Ruisseau :{" "}
+              {formatNumber(pathLength(watercourse.path))} m de long
+            </li>
+          ))}
+        </ul>
+      </details>
     </figure>
   );
 }

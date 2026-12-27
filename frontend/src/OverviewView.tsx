@@ -14,6 +14,7 @@ import {
   RENDER_STATUS_LABELS,
   renderTitle,
 } from "./labels";
+import { showResults, StepHead } from "./layout";
 import {
   type Freshness,
   freshness,
@@ -71,6 +72,7 @@ export function OverviewView({ project }: { project: Project }) {
       setError((cause as Error).message);
     } finally {
       setBusy(false);
+      showResults();
     }
   }
 
@@ -89,7 +91,11 @@ export function OverviewView({ project }: { project: Project }) {
 
   return (
     <section>
-      <h2>Synthèse</h2>
+      <StepHead title="Synthèse">
+        « Tout recalculer », en bas de page, relance la simulation, les scénarios et les scènes 3D
+        sur le jardin actuel, avec les mêmes réglages. Les anciennes simulations et scènes sont
+        conservées.
+      </StepHead>
       <p>
         {count(parcel.zones.length, "zone")}, {count(parcel.watercourses.length, "ruisseau", "x")},{" "}
         {count(project.inventory.plants.length, "plante")}. Révision {project.revision} du jardin,
@@ -99,20 +105,8 @@ export function OverviewView({ project }: { project: Project }) {
       {!overview && !error && <p>Chargement…</p>}
       {overview && (
         <>
-          <div className="toolbar">
-            <button
-              type="button"
-              className={outdated ? "primary" : undefined}
-              disabled={busy || pending || !hasResults}
-              onClick={run}
-            >
-              Tout recalculer
-            </button>
-            <span role="status">{status()}</span>
-          </div>
-          <p className="hint">
-            Relance la simulation, les scénarios et les scènes 3D sur le jardin actuel, avec les
-            mêmes réglages. Les anciennes simulations et scènes sont conservées.
+          <p role="status" className={outdated ? "outdated" : undefined}>
+            {status()}
           </p>
 
           <h3>Évolution</h3>
@@ -171,6 +165,16 @@ export function OverviewView({ project }: { project: Project }) {
             {overview.versions.engine}, générateur 3D {overview.versions.generator}, modèles 3D{" "}
             {overview.versions.asset_catalog}.
           </p>
+          <div className="toolbar">
+            <button
+              type="button"
+              className={outdated ? "primary" : undefined}
+              disabled={busy || pending || !hasResults}
+              onClick={run}
+            >
+              {busy ? "Calcul en cours…" : "Tout recalculer"}
+            </button>
+          </div>
         </>
       )}
     </section>

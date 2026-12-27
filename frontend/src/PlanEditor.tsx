@@ -11,12 +11,13 @@ import {
   toPixels,
 } from "./geometry";
 import { Drawing, type Shape } from "./Drawing";
+import { EditPanel, StepHead } from "./layout";
 import { formatNumber, letter, ZONE_LABELS, ZONE_TYPES } from "./labels";
 import { type Handle, PhotoCanvas } from "./PhotoCanvas";
 import { PlanView } from "./PlanView";
 import { SaveBar } from "./SaveBar";
 import { type Marks, TerrainPanel } from "./TerrainPanel";
-import { parseGps } from "./terrain";
+import { exceedsTerrain, parseGps } from "./terrain";
 import { useSave } from "./useSave";
 
 /** Brouillon en pixels de la photo ; converti en mètres pour l'aperçu et l'enregistrement. */
@@ -143,6 +144,8 @@ export function PlanEditor({ project, onSaved }: Props) {
   const [gps, setGps] = useState("");
   const [marks, setMarks] = useState<Marks>({});
   const [activeMark, setActiveMark] = useState(0);
+  /** Choix de l'utilisateur ; sinon la saisie est ouverte tant qu'aucun plan n'existe. */
+  const [editing, setEditing] = useState<boolean>();
   const saveState = useSave(onSaved);
 
   const photo = project.photo!;
@@ -305,14 +308,23 @@ export function PlanEditor({ project, onSaved }: Props) {
 
   return (
     <section>
-      <h2>Plan 2D</h2>
-      <p className="hint">
+      <StepHead title="Plan 2D">
         Choisissez un outil, puis cliquez sur la photo pour placer des points. Glissez un point pour
         l'ajuster. Pour viser juste, zoomez (boutons, pincement ou Ctrl/Cmd + molette), puis glissez
         la photo pour la déplacer. Les mesures supposent une photo prise du dessus : une vue oblique les fausse.
-      </p>
+      </StepHead>
+      {terrain && exceedsTerrain(project.plan!.parcel.boundary, terrain) && (
+        <p role="alert">Le contour sort du relief : importez-le de nouveau.</p>
+      )}
+      {/* Plan enregistré, et non le brouillon : la photo ne bouge pas pendant qu'on trace dessous. */}
+      {project.plan && <PlanView parcel={project.plan.parcel} wide />}
       {/* Verrouillé pendant l'enregistrement pour ne perdre aucune modification. */}
-      <fieldset className="editor" disabled={saveState.saving}>
+      <EditPanel
+        title={project.plan ? "Modifier le plan" : "Tracer le plan"}
+        open={editing ?? !project.plan}
+        onOpen={setEditing}
+        disabled={saveState.saving}
+      >
         <div inert={saveState.saving}>
           <div className="toolbar" role="group" aria-label="Outils">
             {toolButton("boundary", "Contour")}
@@ -331,16 +343,25 @@ export function PlanEditor({ project, onSaved }: Props) {
                 </button>
               </span>
             ))}
-          </div>
-          <div className="toolbar" role="group" aria-label="Ajouter une zone">
-            {ZONE_TYPES.map((type) => (
-              <button key={type} type="button" onClick={() => addZone(type)}>
-                + {ZONE_LABELS[type]}
-              </button>
-            ))}
-            <button type="button" onClick={addStream}>
-              + Ruisseau
-            </button>
+            <select
+              value=""
+              aria-label="Ajouter une zone ou un ruisseau"
+              onChange={(event) => {
+                const { value } = event.target;
+                if (value === "stream") addStream();
+                else addZone(value as ZoneType);
+              }}
+            >
+              <option value="" disabled>
+                + Ajouter
+              </option>
+              {ZONE_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {ZONE_LABELS[type]}
+                </option>
+              ))}
+              <option value="stream">Ruisseau</option>
+            </select>
           </div>
           {activeZone && (
             <label>
@@ -496,22 +517,23 @@ export function PlanEditor({ project, onSaved }: Props) {
             )}
           </div>
           <div>
-            {ready ? (
-              <PlanView parcel={{ ...plan.parcel, terrain: aligned ? terrain : null }} />
-            ) : (
-              <p className="next-step">{plan}</p>
+            {ready && saveState.dirty && (
+              <>
+                <h3>Aperçu avant enregistrement</h3>
+                <PlanView parcel={{ ...plan.parcel, terrain: aligned ? terrain : null }} />
+              </>
             )}
-            <SaveBar
-              label="Enregistrer le plan"
-              savedLabel="Plan enregistré"
-              state={saveState}
-              ready={ready}
-              saved={project.plan !== null}
-              onSave={() => ready && saveState.save(() => savePlan(project.id, plan))}
-            />
           </div>
         </div>
-      </fieldset>
+      </EditPanel>
+      <SaveBar
+        label="Enregistrer le plan"
+        savedLabel="Plan enregistré"
+        state={saveState}
+        issue={ready ? "" : plan}
+        saved={project.plan !== null}
+        onSave={() => ready && saveState.save(() => savePlan(project.id, plan))}
+      />
     </section>
   );
 }

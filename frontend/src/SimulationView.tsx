@@ -8,6 +8,7 @@ import {
   type Species,
 } from "./api";
 import { describeAlert, formatNumber, horizonLabel, SUNS } from "./labels";
+import { EditPanel, showResults, StepHead } from "./layout";
 import { crownBounds, PlanView } from "./PlanView";
 import { FlatShadowHint, HorizonPicker, SunSelect } from "./simulationControls";
 import { formatMetric, METRICS, plantNamer, plantsAt, sunIndex, usesSun } from "./simulationData";
@@ -21,6 +22,8 @@ export function SimulationView({ project }: { project: Project }) {
   const [highlightedId, setHighlightedId] = useState<string>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
+  /** Choix de l'utilisateur ; sinon le calcul est ouvert tant qu'il n'y a aucun résultat. */
+  const [editing, setEditing] = useState<boolean>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -49,42 +52,31 @@ export function SimulationView({ project }: { project: Project }) {
       setError((cause as Error).message);
     } finally {
       setBusy(false);
+      showResults();
     }
   }
 
   const hasPlants = project.inventory.plants.length > 0;
+  const loaded = catalog.length > 0;
   const outdated = simulation !== null && simulation.input_revision !== project.revision;
 
   return (
     <section>
-      <h2>Évolution</h2>
-      <p className="hint">
+      <StepHead title="Évolution">
         Le calcul part du plan et des plantes enregistrés, et estime le jardin dans 1, 5 et 10 ans.
-      </p>
+      </StepHead>
+      {error && <p role="alert">{error}</p>}
+      {!loaded && !error && <p>Chargement…</p>}
+      {outdated && (
+        <p className="outdated">Le jardin a changé depuis ce calcul : relancez la simulation.</p>
+      )}
       {!hasPlants && (
         <p className="next-step">
           <a href={`#/projects/${project.id}/plants`}>Placez puis enregistrez au moins une plante</a>{" "}
           pour lancer le calcul.
         </p>
       )}
-      <div className="toolbar">
-        <SunSelect value={sun} disabled={busy || !hasPlants} onChange={setSun} />
-        <button type="button" className="primary" disabled={busy || !hasPlants} onClick={run}>
-          Lancer la simulation
-        </button>
-        <span role="status">
-          {busy
-            ? "Calcul ou chargement en cours…"
-            : outdated
-              ? "Le jardin a changé depuis ce calcul : relancez la simulation."
-              : simulation &&
-                (usesSun(simulation.parameters, SUNS[sun]!)
-                  ? "Simulation à jour"
-                  : "Soleil modifié : relancez la simulation.")}
-        </span>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {simulation && catalog.length > 0 && (
+      {simulation && loaded && (
         <Results
           simulation={simulation}
           catalog={catalog}
@@ -93,6 +85,30 @@ export function SimulationView({ project }: { project: Project }) {
           highlightedId={highlightedId}
           onHighlight={setHighlightedId}
         />
+      )}
+      {hasPlants && (
+        <EditPanel
+          title={simulation ? "Relancer la simulation" : "Lancer la simulation"}
+          open={editing ?? (loaded && !simulation)}
+          onOpen={setEditing}
+          disabled={busy}
+        >
+          <div className="toolbar">
+            <SunSelect value={sun} onChange={setSun} />
+            <button type="button" className="primary" onClick={run}>
+              Lancer la simulation
+            </button>
+            <span role="status">
+              {busy
+                ? "Calcul ou chargement en cours…"
+                : simulation &&
+                  !outdated &&
+                  (usesSun(simulation.parameters, SUNS[sun]!)
+                    ? "Simulation à jour"
+                    : "Soleil modifié : relancez la simulation.")}
+            </span>
+          </div>
+        </EditPanel>
       )}
     </section>
   );
@@ -123,9 +139,8 @@ function Results({
 
   return (
     <>
-      <FlatShadowHint parcel={parcel} />
       <HorizonPicker states={states} value={state.horizon_years} onChange={onHorizon} />
-      <div className="settings">
+      <div className="reading">
         <PlanView
           parcel={parcel}
           plants={plants}
@@ -194,6 +209,7 @@ function Results({
           </ul>
         </div>
       </div>
+      <FlatShadowHint parcel={parcel} />
       <details>
         <summary>Hypothèses du calcul</summary>
         <ul>

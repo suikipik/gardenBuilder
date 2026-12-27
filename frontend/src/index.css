@@ -23,7 +23,139 @@
 main {
   max-width: 120rem;
   margin: 0 auto;
-  padding: 2rem 1rem;
+  padding: 0.5rem 1rem 1rem;
+}
+
+/* Sur téléphone, seule la ligne des étapes reste en haut ; sur PC, tout l'en-tête. */
+.topbar {
+  display: contents;
+}
+
+.topline {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+}
+
+.topline h1 {
+  min-width: 0;
+  margin: 0 auto 0 0;
+  overflow: hidden;
+  font-size: 1.15rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topline a {
+  padding-block: 0.35rem;
+}
+
+.steps {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  background: Canvas;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 1rem;
+  margin-block: 0.5rem;
+}
+
+.step-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.step-head details[open] {
+  flex-basis: 100%;
+}
+
+summary {
+  cursor: pointer;
+}
+
+/* Lecture : la vue, puis ses informations ; côte à côte sur un écran large. */
+.reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem 1.5rem;
+}
+
+.reading h3:first-child {
+  margin-top: 0;
+}
+
+.panel {
+  margin-top: 1rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.panel > summary {
+  padding-block: 0.6rem;
+  font-weight: 600;
+}
+
+.savebar.sticky {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  border-top: 1px solid var(--line);
+  background: Canvas;
+}
+
+.savebar .toolbar {
+  align-items: center;
+  margin-block: 0.5rem;
+}
+
+/* Hauteur réservée : choisir une plante ne décale presque pas la suite de la page. */
+.plant-info {
+  min-height: 9rem;
+  align-content: start;
+  gap: 0.4rem;
+  margin-bottom: 0.75rem;
+}
+
+@media (min-width: 64rem) {
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: baseline;
+    gap: 2rem;
+    border-bottom: 1px solid var(--line);
+    background: Canvas;
+  }
+
+  .topline {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .steps {
+    position: relative;
+    border: 0;
+  }
+
+  .reading,
+  .plan.wide {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+  }
 }
 
 a {
@@ -58,8 +190,7 @@ label {
 }
 
 .hint,
-small,
-figcaption {
+small {
   color: var(--muted);
 }
 
@@ -92,7 +223,7 @@ figcaption {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
   gap: 1.5rem;
-  margin-top: 1.5rem;
+  margin-top: 0.75rem;
 }
 
 .next-step {
@@ -292,7 +423,7 @@ svg circle {
 
 .loupe {
   position: fixed;
-  z-index: 1;
+  z-index: 3;
   overflow: hidden;
   border: 2px solid #fff;
   border-radius: 50%;
@@ -346,7 +477,7 @@ svg circle {
 
 .plan svg {
   width: 100%;
-  max-height: 32rem;
+  max-height: 75vh;
 }
 
 .grid line {
@@ -513,7 +644,7 @@ th.current {
 
 .scene {
   position: relative;
-  height: min(70vh, 40rem);
+  height: 65vh;
   border: 1px solid var(--line);
   border-radius: 6px;
   overflow: hidden;

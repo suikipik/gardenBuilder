@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type InventoryInput,
   listSpecies,
@@ -11,6 +11,7 @@ import {
 import { Drawing } from "./Drawing";
 import { metersPerPixel, type Point, toMeters, toPixels } from "./geometry";
 import { formatNumber } from "./labels";
+import { EditPanel, StepHead } from "./layout";
 import { PhotoCanvas } from "./PhotoCanvas";
 import { PlanView } from "./PlanView";
 import { SaveBar } from "./SaveBar";
@@ -64,6 +65,9 @@ export function InventoryEditor({ project, onSaved }: Props) {
   const [placing, setPlacing] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [hoveredId, setHoveredId] = useState<string>();
+  /** Choix de l'utilisateur ; sinon la saisie est ouverte tant qu'aucune plante n'existe. */
+  const [editing, setEditing] = useState<boolean>();
+  const form = useRef<HTMLDivElement>(null);
   const saveState = useSave(onSaved);
 
   useEffect(() => {
@@ -86,6 +90,10 @@ export function InventoryEditor({ project, onSaved }: Props) {
     catalog.find((species) => species.id === id)?.kind ?? "tree";
   const isHighlighted = (id: string) => id === selectedId || id === hoveredId;
   const selected = plants.find((plant) => plant.id === selectedId);
+  // La lecture montre les plantes enregistrées : la photo ne bouge pas pendant qu'on saisit dessous.
+  const saved = project.inventory.plants;
+  const shown = saved.find((plant) => plant.id === selectedId);
+  const shownSpecies = catalog.find(({ id }) => id === shown?.species_id);
   const issue = plants.map(problem).find(Boolean) ?? "";
 
   const inventory: InventoryInput = {
@@ -139,20 +147,104 @@ export function InventoryEditor({ project, onSaved }: Props) {
     saveState.markDirty();
   }
 
+  function openForm() {
+    setEditing(true);
+    // Après l'ouverture du bloc.
+    requestAnimationFrame(() => form.current?.scrollIntoView({ block: "center" }));
+  }
+
+  const planOf = (list: InventoryInput["plants"]) => (
+    <PlanView
+      parcel={parcel}
+      plants={list.map((plant) => ({ ...plant, kind: kindOf(plant.species_id) }))}
+      highlightedIds={[selectedId, hoveredId]}
+      focusParcel
+      onSelect={setSelectedId}
+      onHover={setHoveredId}
+    />
+  );
+
+  const listOf = (list: InventoryInput["plants"]) => (
+    <ul className="inventory">
+      {list.map((plant, index) => (
+        <li
+          key={plant.id}
+          className={isHighlighted(plant.id) ? "highlighted" : undefined}
+          onPointerEnter={() => setHoveredId(plant.id)}
+          onPointerLeave={() => setHoveredId(undefined)}
+        >
+          <span className={`badge ${kindOf(plant.species_id)}`}>{index + 1}</span>
+          <button
+            type="button"
+            aria-pressed={plant.id === selectedId}
+            onClick={() => setSelectedId(plant.id)}
+          >
+            {plant.name || "Sans nom"}
+          </button>{" "}
+          <small>
+            {formatNumber(plant.height_m)} m de haut, couronne{" "}
+            {formatNumber(plant.crown_diameter_m)} m
+          </small>
+        </li>
+      ))}
+    </ul>
+  );
+
   const speciesOptions = <SpeciesOptions catalog={catalog} />;
 
   const pixels = (points: Point[]) => points.map((point) => toPixels(point, calibration));
 
   return (
     <section>
-      <h2>Plantes</h2>
-      <p className="hint">
-        Choisissez une espèce, activez « Placer sur la photo », puis cliquez à l'emplacement du
+      <StepHead title="Plantes">
+        Pour ajouter une plante, ouvrez la saisie, choisissez une espèce, activez « Placer sur la photo », puis cliquez à l'emplacement du
         tronc ou au centre de la touffe. Cliquez une croix pour modifier la plante, glissez-la pour
         la déplacer. Les dimensions proposées sont indicatives : corrigez-les avec vos observations.
-      </p>
+      </StepHead>
       {catalogError && <p role="alert">{catalogError}</p>}
-      <fieldset className="editor" disabled={saveState.saving}>
+      <div className="reading">
+        {planOf(saved)}
+        <div>
+          {saved.length > 0 && (
+            <div className="card plant-info" role="group" aria-label="Informations de la plante">
+              {shown ? (
+                <>
+                  <h3>
+                    {saved.indexOf(shown) + 1}. {shown.name}
+                  </h3>
+                  <span>
+                    {shownSpecies?.name}
+                    {shownSpecies?.latin_name && <em> ({shownSpecies.latin_name})</em>}, confiance :{" "}
+                    {formatNumber(shown.confidence * 100, 0)} %
+                  </span>
+                  <span>
+                    {formatNumber(shown.height_m)} m de haut, couronne{" "}
+                    {formatNumber(shown.crown_diameter_m)} m
+                  </span>
+                  {selected ? (
+                    <button type="button" onClick={openForm}>
+                      Modifier cette plante
+                    </button>
+                  ) : (
+                    <small>Suppression pas encore enregistrée.</small>
+                  )}
+                </>
+              ) : (
+                <span className="hint">Choisissez une plante pour voir ses informations.</span>
+              )}
+            </div>
+          )}
+          <h3>Inventaire ({saved.length})</h3>
+          {saved.length === 0 && <p>Aucune plante enregistrée pour l'instant.</p>}
+          {listOf(saved)}
+        </div>
+      </div>
+      <EditPanel
+        title={saved.length > 0 ? "Modifier les plantes" : "Placer des plantes"}
+        open={editing ?? saved.length === 0}
+        onOpen={setEditing}
+        disabled={saveState.saving}
+      >
         <div inert={saveState.saving}>
           <div className="toolbar">
             <label>
@@ -215,7 +307,7 @@ export function InventoryEditor({ project, onSaved }: Props) {
         <div className="settings">
           <div>
             {selected && (
-              <div className="card" role="group" aria-label="Fiche de la plante">
+              <div className="card" role="group" aria-label="Fiche de la plante" ref={form}>
                 <h3>Plante n° {plants.indexOf(selected) + 1}</h3>
                 <label>
                   Nom
@@ -276,59 +368,31 @@ export function InventoryEditor({ project, onSaved }: Props) {
                 </button>
               </div>
             )}
-            <h3>Inventaire ({plants.length})</h3>
-            {plants.length === 0 && <p>Aucune plante placée pour l'instant.</p>}
-            <ul className="inventory">
-              {plants.map((plant, index) => (
-                <li
-                  key={plant.id}
-                  className={isHighlighted(plant.id) ? "highlighted" : undefined}
-                  onPointerEnter={() => setHoveredId(plant.id)}
-                  onPointerLeave={() => setHoveredId(undefined)}
-                >
-                  <span className={`badge ${kindOf(plant.speciesId)}`}>{index + 1}</span>
-                  <button
-                    type="button"
-                    aria-pressed={plant.id === selectedId}
-                    onClick={() => setSelectedId(plant.id)}
-                  >
-                    {plant.name || "Sans nom"}
-                  </button>{" "}
-                  <small>
-                    {formatNumber(Number(plant.height))} m de haut, couronne{" "}
-                    {formatNumber(Number(plant.crown))} m
-                  </small>
-                </li>
-              ))}
-            </ul>
+            {saveState.dirty && (
+              <>
+                <h3>Plantes avant enregistrement ({plants.length})</h3>
+                {listOf(inventory.plants)}
+              </>
+            )}
           </div>
           <div>
-            {issue ? (
-              <p className="next-step">{issue}</p>
-            ) : (
-              <PlanView
-                parcel={parcel}
-                plants={inventory.plants.map((plant) => ({
-                  ...plant,
-                  kind: kindOf(plant.species_id),
-                }))}
-                highlightedIds={[selectedId, hoveredId]}
-                focusParcel
-                onSelect={setSelectedId}
-                onHover={setHoveredId}
-              />
+            {saveState.dirty && !issue && (
+              <>
+                <h3>Aperçu avant enregistrement</h3>
+                {planOf(inventory.plants)}
+              </>
             )}
-            <SaveBar
-              label="Enregistrer les plantes"
-              savedLabel="Plantes enregistrées"
-              state={saveState}
-              ready={!issue}
-              saved={project.inventory.plants.length > 0}
-              onSave={() => saveState.save(() => saveInventory(project.id, inventory))}
-            />
           </div>
         </div>
-      </fieldset>
+      </EditPanel>
+      <SaveBar
+        label="Enregistrer les plantes"
+        savedLabel="Plantes enregistrées"
+        state={saveState}
+        issue={issue}
+        saved={saved.length > 0}
+        onSave={() => saveState.save(() => saveInventory(project.id, inventory))}
+      />
     </section>
   );
 }
