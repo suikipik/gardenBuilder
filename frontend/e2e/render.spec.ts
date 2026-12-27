@@ -21,6 +21,12 @@ async function simulateOak(page: Page) {
 }
 
 test("un état simulé devient une scène 3D", async ({ page }) => {
+  // Une texture illisible ou un shader invalide ne se signale que dans la console.
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => {
+    if (/THREE|WebGL.*error|shader/i.test(message.text())) problems.push(message.text());
+  });
   await createGarden(page, "Jardin en 3D");
   await drawParcel(page);
   await save(page).click();
@@ -67,6 +73,13 @@ test("un état simulé devient une scène 3D", async ({ page }) => {
   await page.getByRole("button", { name: "Vue de dessus" }).click();
   expect((await canvas.screenshot()).equals(oblique)).toBe(false);
   await page.screenshot({ path: test.info().outputPath("dessus.png"), fullPage: true });
+
+  // Le bouleau texturé se regarde de près.
+  const above = await canvas.screenshot();
+  await page.getByLabel("Voir de près").selectOption("1. Bouleau verruqueux 1");
+  expect((await canvas.screenshot()).equals(above)).toBe(false);
+  await page.screenshot({ path: test.info().outputPath("bouleau.png"), fullPage: true });
+  expect(problems).toEqual([]);
 
   // Les rendus sont retrouvés après rechargement.
   await page.reload();

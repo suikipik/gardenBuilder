@@ -60,6 +60,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - **Erreurs** : `UNKNOWN_ASSET`, `STORAGE_FAILED` ou `GENERATION_FAILED`. `POST …/retry` relance sous un nouvel identifiant ; l'échec reste consultable.
 - **Worker** : un fil dans le processus de l'API, qui lit la table `renders`. Un rendu interrompu par un arrêt est repris au démarrage. Un seul processus d'API à la fois.
 - **Repère du GLB** : en mètres, `x` de la parcelle → `x`, `y` → `-z`, hauteur → `y`. Chaque plante est un nœud qui porte son `plant_id`.
+- **Modèles** : `asset_key` désigne une forme simple, d'un volume unité mis à l'échelle par le nœud, ou un arbre détaillé (`betula-pendula-01`), construit à sa taille réelle, sans échelle. La forme d'un arbre détaillé dépend de `plant_id` : la même plante garde sa charpente d'un horizon à l'autre. Une demande relancée garde son `asset_key`, donc son ancien modèle.
 - À spécification et versions égales, le fichier est identique octet pour octet. Changer la génération impose d'incrémenter `GENERATOR_VERSION`, changer un modèle `ASSET_CATALOG_VERSION`.
 
 ## Synthèse (`schema_version` 1.0)

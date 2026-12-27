@@ -6,16 +6,18 @@ Toute modification du résultat doit incrémenter `GENERATOR_VERSION`.
 
 import json
 import struct
+from pathlib import Path
 
 from shapely import constrained_delaunay_triangles, union_all
 from shapely.geometry import LineString, Polygon
 from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 
-from app.assets import ASSETS, Vertex, revolve
+from app.assets import ASSETS, Material, Vertex, revolve
 from app.models import RenderSpec
+from app.trees import TREES, Mesh, build_tree
 
-GENERATOR_VERSION = "0.1.0"
+GENERATOR_VERSION = "0.2.0"
 
 GROUND_COLOR = "#a9bd8c"
 WATER_COLOR = "#3f8fc4"
@@ -30,7 +32,10 @@ ZONE_COLORS = {
     "woodland": "#4d6b45",
 }
 
-_FLOAT, _UINT = 5126, 5125
+TEXTURES_DIR = Path(__file__).parent / "textures"
+_MEDIA_TYPES = {".jpg": "image/jpeg", ".png": "image/png"}
+
+_FLOAT, _UINT, _UBYTE = 5126, 5125, 5121
 _ARRAY_BUFFER, _ELEMENT_BUFFER = 34962, 34963
 
 
@@ -54,53 +59,106 @@ class _Glb:
         self._binary = bytearray()
         self._views: list[dict] = []
         self._accessors: list[dict] = []
-        self._materials: dict[str, int] = {}
+        self._materials: dict[str | Material, int] = {}
+        self._images: dict[str, int] = {}
         self._meshes: list[dict] = []
         self._nodes: list[dict] = []
 
-    def _accessor(self, values: list, code: str, target: int, **accessor) -> int:
-        data = struct.pack(f"<{len(values)}{code}", *values)
+    def _view(self, data: bytes, **view) -> int:
         self._views.append(
-            {
-                "buffer": 0,
-                "byteOffset": len(self._binary),
-                "byteLength": len(data),
-                "target": target,
-            }
+            {"buffer": 0, "byteOffset": len(self._binary), "byteLength": len(data), **view}
         )
-        self._binary += data
-        self._accessors.append({"bufferView": len(self._views) - 1, "byteOffset": 0, **accessor})
+        # Chaque bloc commence sur un multiple de 4 octets, comme l'exige glTF.
+        self._binary += data + bytes(-len(data) % 4)
+        return len(self._views) - 1
+
+    def _accessor(self, values: list, code: str, target: int, **accessor) -> int:
+        view = self._view(struct.pack(f"<{len(values)}{code}", *values), target=target)
+        self._accessors.append({"bufferView": view, "byteOffset": 0, **accessor})
         return len(self._accessors) - 1
+
+    def _positions(self, vertices: list[Vertex]) -> int:
+        # Bornes calculées en simple précision, comme les sommets enregistrés.
+        stored = [struct.unpack("<3f", struct.pack("<3f", *vertex)) for vertex in vertices]
+        return self._accessor(
+            [value for vertex in stored for value in vertex],
+            "f",
+            _ARRAY_BUFFER,
+            componentType=_FLOAT,
+            type="VEC3",
+            count=len(stored),
+            min=[min(axis) for axis in zip(*stored, strict=True)],
+            max=[max(axis) for axis in zip(*stored, strict=True)],
+        )
+
+    def _indices(self, indices: list[int]) -> int:
+        return self._accessor(
+            indices,
+            "I",
+            _ELEMENT_BUFFER,
+            componentType=_UINT,
+            type="SCALAR",
+            count=len(indices),
+        )
+
+    def _material(self, material: str | Material) -> int:
+        return self._materials.setdefault(material, len(self._materials))
 
     def add_mesh(self, name: str, parts: list[tuple[str, list[Vertex], list[int]]]) -> int:
         primitives = []
         for color, vertices, indices in parts:
-            # Bornes calculées en simple précision, comme les sommets enregistrés.
-            stored = [struct.unpack("<3f", struct.pack("<3f", *vertex)) for vertex in vertices]
-            position = self._accessor(
-                [value for vertex in stored for value in vertex],
-                "f",
-                _ARRAY_BUFFER,
-                componentType=_FLOAT,
-                type="VEC3",
-                count=len(stored),
-                min=[min(axis) for axis in zip(*stored, strict=True)],
-                max=[max(axis) for axis in zip(*stored, strict=True)],
-            )
-            index = self._accessor(
-                indices,
-                "I",
-                _ELEMENT_BUFFER,
-                componentType=_UINT,
-                type="SCALAR",
-                count=len(indices),
-            )
             # Sans normales, glTF impose un rendu à facettes : l'aspect low-poly voulu.
             primitives.append(
                 {
-                    "attributes": {"POSITION": position},
-                    "indices": index,
-                    "material": self._materials.setdefault(color, len(self._materials)),
+                    "attributes": {"POSITION": self._positions(vertices)},
+                    "indices": self._indices(indices),
+                    "material": self._material(color),
+                }
+            )
+        self._meshes.append({"name": name, "primitives": primitives})
+        return len(self._meshes) - 1
+
+    def add_textured_mesh(self, name: str, parts: list[Mesh]) -> int:
+        primitives = []
+        for part in parts:
+            count = len(part.positions)
+            attributes = {
+                "POSITION": self._positions(part.positions),
+                "NORMAL": self._accessor(
+                    [value for normal in part.normals for value in normal],
+                    "f",
+                    _ARRAY_BUFFER,
+                    componentType=_FLOAT,
+                    type="VEC3",
+                    count=count,
+                ),
+                "TEXCOORD_0": self._accessor(
+                    [value for uv in part.uvs for value in uv],
+                    "f",
+                    _ARRAY_BUFFER,
+                    componentType=_FLOAT,
+                    type="VEC2",
+                    count=count,
+                ),
+                "COLOR_0": self._accessor(
+                    [
+                        value
+                        for color in part.colors
+                        for value in (*(round(c * 255) for c in color), 255)
+                    ],
+                    "B",
+                    _ARRAY_BUFFER,
+                    componentType=_UBYTE,
+                    normalized=True,
+                    type="VEC4",
+                    count=count,
+                ),
+            }
+            primitives.append(
+                {
+                    "attributes": attributes,
+                    "indices": self._indices(part.indices),
+                    "material": self._material(part.material),
                 }
             )
         self._meshes.append({"name": name, "primitives": primitives})
@@ -109,28 +167,62 @@ class _Glb:
     def add_node(self, name: str, mesh: int, **properties) -> None:
         self._nodes.append({"name": name, "mesh": mesh, **properties})
 
+    def _texture(self, image: str) -> dict:
+        return {"index": self._images.setdefault(image, len(self._images))}
+
+    def _describe(self, material: str | Material) -> dict:
+        if isinstance(material, str):
+            return {
+                "name": material,
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": _linear(material),
+                    "metallicFactor": 0,
+                    "roughnessFactor": 1,
+                },
+            }
+        surface = {
+            "baseColorTexture": self._texture(material.color_image),
+            "metallicFactor": 0,
+            "roughnessFactor": material.roughness,
+        }
+        if material.roughness_image:
+            surface["metallicRoughnessTexture"] = self._texture(material.roughness_image)
+        result = {"name": material.name, "pbrMetallicRoughness": surface}
+        if material.normal_image:
+            result["normalTexture"] = self._texture(material.normal_image)
+        if material.alpha_cutoff is not None:
+            result |= {"alphaMode": "MASK", "alphaCutoff": material.alpha_cutoff}
+        if material.double_sided:
+            result["doubleSided"] = True
+        return result
+
     def to_bytes(self) -> bytes:
+        materials = [self._describe(material) for material in self._materials]
+        images = [
+            {
+                "name": name,
+                "mimeType": _MEDIA_TYPES[Path(name).suffix],
+                "bufferView": self._view((TEXTURES_DIR / name).read_bytes()),
+            }
+            for name in self._images
+        ]
         document = {
             "asset": {"version": "2.0", "generator": f"garden-builder {GENERATOR_VERSION}"},
             "scene": 0,
             "scenes": [{"nodes": list(range(len(self._nodes)))}],
             "nodes": self._nodes,
             "meshes": self._meshes,
-            "materials": [
-                {
-                    "name": color,
-                    "pbrMetallicRoughness": {
-                        "baseColorFactor": _linear(color),
-                        "metallicFactor": 0,
-                        "roughnessFactor": 1,
-                    },
-                }
-                for color in self._materials
-            ],
+            "materials": materials,
             "accessors": self._accessors,
             "bufferViews": self._views,
             "buffers": [{"byteLength": len(self._binary)}],
         }
+        if images:
+            # Sans échantillonneur, glTF répète l'image et laisse le viewer choisir le filtrage.
+            document |= {
+                "images": images,
+                "textures": [{"source": index} for index in range(len(images))],
+            }
         text = json.dumps(document, ensure_ascii=False, separators=(",", ":")).encode()
         text += b" " * (-len(text) % 4)
         length = 12 + 8 + len(text) + 8 + len(self._binary)
@@ -190,18 +282,19 @@ def build_scene(spec: RenderSpec) -> bytes:
     _add_ground(glb, spec)
     meshes: dict[str, int] = {}
     for plant in spec.plants:
-        if plant.asset_key not in ASSETS:
-            raise UnknownAssetError(f"Modèle 3D absent du catalogue : {plant.asset_key}.")
-        if plant.asset_key not in meshes:
-            parts = [(part.color, *revolve(part.profile)) for part in ASSETS[plant.asset_key]]
-            meshes[plant.asset_key] = glb.add_mesh(plant.asset_key, parts)
+        key = plant.asset_key
         x, y = plant.position_m
+        placement = {"translation": [x, 0, -y], "extras": {"plant_id": plant.plant_id}}
+        if key in TREES:
+            # Construit à sa taille : ni les feuilles ni l'écorce ne sont étirées.
+            parts = build_tree(TREES[key], plant.plant_id, plant.height_m, plant.crown_diameter_m)
+            glb.add_node(plant.name, glb.add_textured_mesh(key, parts), **placement)
+            continue
+        if key not in ASSETS:
+            raise UnknownAssetError(f"Modèle 3D absent du catalogue : {key}.")
+        if key not in meshes:
+            shapes = [(part.color, *revolve(part.profile)) for part in ASSETS[key]]
+            meshes[key] = glb.add_mesh(key, shapes)
         crown = plant.crown_diameter_m
-        glb.add_node(
-            plant.name,
-            meshes[plant.asset_key],
-            translation=[x, 0, -y],
-            scale=[crown, plant.height_m, crown],
-            extras={"plant_id": plant.plant_id},
-        )
+        glb.add_node(plant.name, meshes[key], scale=[crown, plant.height_m, crown], **placement)
     return glb.to_bytes()

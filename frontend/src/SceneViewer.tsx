@@ -2,23 +2,31 @@ import { useEffect, useRef, useState } from "react";
 import {
   Box3,
   Color,
+  CustomBlending,
   DirectionalLight,
   HemisphereLight,
   type Material,
   Mesh,
+  MeshStandardMaterial,
+  NeutralToneMapping,
+  type Object3D,
+  OneFactor,
   PCFShadowMap,
   PerspectiveCamera,
   Scene,
   Sphere,
+  Texture,
   Vector3,
   WebGLRenderer,
+  ZeroFactor,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { type Render, sceneUrl } from "./api";
 import { sunDirection } from "./geometry";
 
-type View = "oblique" | "top";
+type View = "oblique" | "top" | { plantId: string };
+type PlantName = { id: string; name: string };
 
 /** Recule la caméra juste assez, dans la direction `away`, pour que la boîte tienne dans la vue. */
 function frame(camera: PerspectiveCamera, box: Box3, away: Vector3) {
@@ -44,12 +52,48 @@ function frame(camera: PerspectiveCamera, box: Box3, away: Vector3) {
   return center;
 }
 
+/** Règle les matières texturées, dont les feuilles découpées dans leur image. */
+function prepareMaterial(material: Material, anisotropy: number) {
+  if (!(material instanceof MeshStandardMaterial) || !material.map) return;
+  // Écorce et feuilles restent nettes vues de biais.
+  for (const texture of [material.map, material.normalMap]) {
+    if (texture) texture.anisotropy = anisotropy;
+  }
+  if (material.alphaTest === 0) return;
+  // Le bord des feuilles est lissé au lieu de scintiller.
+  material.alphaToCoverage = true;
+  // Ce lissage ne doit pas rendre le canevas transparent, d'où un liseré clair autour des feuilles.
+  material.blending = CustomBlending;
+  material.blendSrc = OneFactor;
+  material.blendDst = ZeroFactor;
+  material.blendSrcAlpha = ZeroFactor;
+  material.blendDstAlpha = OneFactor;
+  // De loin, l'image réduite mêle feuilles et vide : sans renfort, le feuillage disparaîtrait.
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <alphatest_fragment>",
+      `vec2 texel = vMapUv * vec2(textureSize(map, 0));
+      vec2 across = dFdx(texel), down = dFdy(texel);
+      float reduction = 0.5 * log2(max(dot(across, across), dot(down, down)));
+      diffuseColor.a *= 1.0 + 0.15 * max(0.0, reduction);
+      #include <alphatest_fragment>`,
+    );
+  };
+}
+
+/** Libère la matière et ses images, que `Material.dispose` laisse en mémoire. */
+function disposeMaterial(material: Material) {
+  for (const value of Object.values(material)) if (value instanceof Texture) value.dispose();
+  material.dispose();
+}
+
 /** Viewer en lecture seule : il affiche le GLB produit et ne connaît rien des règles du jardin. */
 export default function SceneViewer({ render }: { render: Render }) {
   const container = useRef<HTMLDivElement>(null);
   const show = useRef<(view: View) => void>(undefined);
   const [message, setMessage] = useState("Chargement de la scène…");
   const [error, setError] = useState("");
+  const [plants, setPlants] = useState<PlantName[]>([]);
 
   useEffect(() => {
     const element = container.current!;
@@ -69,6 +113,7 @@ export default function SceneViewer({ render }: { render: Render }) {
     controls.maxPolarAngle = Math.PI / 2 - 0.02;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
+    renderer.toneMapping = NeutralToneMapping;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     element.append(renderer.domElement);
 
@@ -95,11 +140,12 @@ export default function SceneViewer({ render }: { render: Render }) {
       if (abort.signal.aborted) return;
       scene.add(garden);
 
-      let plants = 0;
+      const found = new Map<string, Object3D>();
+      const anisotropy = renderer.capabilities.getMaxAnisotropy();
       // Comme sur le plan, les zones qui débordent de la parcelle ne comptent pas.
       const focus = new Box3();
       garden.traverse((object) => {
-        if (object.userData.plant_id) plants += 1;
+        if (object.userData.plant_id) found.set(object.userData.plant_id, object);
         if (object.userData.plant_id || object.userData.kind === "ground") {
           focus.expandByObject(object);
         }
@@ -107,6 +153,9 @@ export default function SceneViewer({ render }: { render: Render }) {
           object.receiveShadow = true;
           // Le sol est plat : seules les plantes portent une ombre.
           object.castShadow = !(object.userData.kind ?? object.parent?.userData.kind);
+          for (const material of [object.material].flat() as Material[]) {
+            prepareMaterial(material, anisotropy);
+          }
         }
       });
 
@@ -119,7 +168,7 @@ export default function SceneViewer({ render }: { render: Render }) {
       light.position.copy(center).addScaledVector(toSun, radius * 2);
       light.target.position.copy(center);
       light.castShadow = true;
-      light.shadow.mapSize.set(2048, 2048);
+      light.shadow.mapSize.set(4096, 4096);
       Object.assign(light.shadow.camera, {
         left: -radius,
         right: radius,
@@ -139,13 +188,24 @@ export default function SceneViewer({ render }: { render: Render }) {
       camera.updateProjectionMatrix();
       controls.maxDistance = radius * 6;
       show.current = (view) => {
-        const away = view === "top" ? new Vector3(0, 1, 0.001) : new Vector3(0, 0.6, 1);
-        controls.target.copy(frame(camera, focus, away));
+        let box = focus;
+        let away = view === "top" ? new Vector3(0, 1, 0.001) : new Vector3(0, 0.6, 1);
+        if (typeof view === "object") {
+          const plant = found.get(view.plantId);
+          if (!plant) return;
+          box = new Box3().setFromObject(plant);
+          // À hauteur d'homme, le soleil dans le dos et un peu de côté pour garder du relief.
+          away = new Vector3(toSun.x, 0, toSun.z).normalize();
+          away.applyAxisAngle(new Vector3(0, 1, 0), 0.6).setY(0.08);
+        }
+        controls.target.copy(frame(camera, box, away));
         controls.update();
         draw();
       };
       show.current("oblique");
-      setMessage(`Scène chargée : ${plants} plante${plants > 1 ? "s" : ""}`);
+      const count = found.size;
+      setMessage(`Scène chargée : ${count} plante${count > 1 ? "s" : ""}`);
+      setPlants(render.spec.plants.map((plant) => ({ id: plant.plant_id, name: plant.name })));
     }
 
     load().catch((cause: Error) => {
@@ -161,7 +221,7 @@ export default function SceneViewer({ render }: { render: Render }) {
         if (object instanceof DirectionalLight) object.dispose();
         if (!(object instanceof Mesh)) return;
         object.geometry.dispose();
-        for (const material of [object.material].flat() as Material[]) material.dispose();
+        for (const material of [object.material].flat() as Material[]) disposeMaterial(material);
       });
       renderer.dispose();
       renderer.domElement.remove();
@@ -178,12 +238,31 @@ export default function SceneViewer({ render }: { render: Render }) {
         <button type="button" onClick={() => show.current?.("top")}>
           Vue de dessus
         </button>
+        {plants.length > 0 && (
+          <label>
+            Voir de près{" "}
+            <select
+              value=""
+              onChange={(event) => show.current?.({ plantId: event.target.value })}
+            >
+              <option value="" disabled>
+                Choisir une plante
+              </option>
+              {plants.map((plant, index) => (
+                <option key={plant.id} value={plant.id}>
+                  {index + 1}. {plant.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <span role="status">{message}</span>
       </div>
       <div className="scene" ref={container} role="img" aria-label="Scène 3D du jardin" />
       <p className="hint">
-        Glissez pour tourner, molette pour zoomer, clic droit pour déplacer. Les volumes sont
-        schématiques ; positions, hauteurs, couronnes et soleil sont ceux de la simulation.
+        Glissez pour tourner, molette pour zoomer, clic droit pour déplacer. Le bouleau a
+        l'aspect indicatif de son espèce, les autres volumes sont schématiques ; positions,
+        hauteurs, couronnes et soleil sont ceux de la simulation.
       </p>
     </>
   );
