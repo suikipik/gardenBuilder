@@ -64,8 +64,23 @@ export const isPending = ({ status }: { status: RenderStatus }) =>
 
 export const REFERENCE = "Jardin actuel";
 
-export const renderTitle = (render: { scenario_name: string | null; horizon_years: number }) =>
-  `${render.scenario_name ?? REFERENCE}, ${horizonLabel(render.horizon_years)}`;
+export const renderTitle = (render: {
+  scenario_name: string | null;
+  horizon_years: number;
+  animated: boolean;
+}) =>
+  `${render.scenario_name ?? REFERENCE}, ${
+    render.animated
+      ? `croissance sur ${render.horizon_years} ans`
+      : horizonLabel(render.horizon_years)
+  }`;
+
+/** Moment d'une croissance animée : aujourd'hui, puis le nombre d'années entières écoulées. */
+export function yearLabel(years: number): string {
+  // Une lecture s'arrête parfois un cheveu avant l'année pleine.
+  const full = Math.floor(years + 1e-6);
+  return full === 0 ? "Aujourd'hui" : `Dans ${full} an${full > 1 ? "s" : ""}`;
+}
 
 /** Phrase expliquant une alerte. `nameOf` donne le numéro et le nom d'une plante. */
 export function describeAlert(alert: Alert, nameOf: (id: string) => string): string {

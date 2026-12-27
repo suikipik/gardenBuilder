@@ -8,6 +8,7 @@ const RENDER: RenderOverview = {
   created_at: "2026-12-27T10:00:00Z",
   scenario_id: "s1",
   scenario_name: "Avec un chêne",
+  animated: false,
   horizon_years: 5,
   input_revision: 3,
   engine_version: "0.1.0",

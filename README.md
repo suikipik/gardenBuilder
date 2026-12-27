@@ -46,6 +46,7 @@ make e2e                                            # tests navigateur
 - [x] Jalon 6 : le parcours est reproductible
 - [x] Jalon 7 : les espèces identifiées deviennent réalistes ([analyse](docs/jalon-7-arbre-realiste.md))
 - [x] Jalon 8 : le terrain prend du relief ([analyse](docs/jalon-8-relief.md))
+- [x] Jalon 9 : le jardin pousse sous nos yeux, sur 10 ans ([analyse](docs/jalon-9-croissance-animee.md))
 
 ## Licence
 

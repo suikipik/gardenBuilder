@@ -128,7 +128,7 @@ def test_reference_result_of_this_engine_version() -> None:
     """Si ce test change, incrémenter `ENGINE_VERSION`."""
     result = simulate(PARCEL, Inventory(plants=[plant("a", 20, 20)]), NOON)
 
-    assert result.engine_version == ENGINE_VERSION == "0.1.0"
+    assert result.engine_version == ENGINE_VERSION == "0.2.0"
     assert [
         (s.horizon_years, s.plants[0].height_m, s.plants[0].crown_diameter_m) for s in result.states
     ] == [(0, 4, 4), (1, 4.8, 4.2), (5, 7.6195, 4.9049), (10, 10.4202, 5.6051)]

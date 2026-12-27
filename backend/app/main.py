@@ -36,7 +36,7 @@ from app.terrain import (
 )
 from app.worker import RenderWorker
 
-API_VERSION = "0.8.0"
+API_VERSION = "0.9.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -147,7 +147,12 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
 
     @app.post("/api/projects/{project_id}/renders", status_code=202)
     def create_render(project_id: str, render: RenderInput) -> Render:
-        queued = store.create_render(project_id, render.source_simulation_id, render.horizon_years)
+        queued = store.create_render(
+            project_id,
+            render.source_simulation_id,
+            render.horizon_years,
+            animated=render.animated,
+        )
         worker.notify()
         return queued
 

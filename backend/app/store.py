@@ -118,12 +118,19 @@ def _run_scenario(project: Project, scenario: ScenarioInput) -> dict[str, Simula
     }
 
 
-def _render_spec(simulation: Simulation, horizon_years: int, scenario: Scenario | None):
+def _render_spec(
+    simulation: Simulation, horizon_years: int, scenario: Scenario | None, *, animated: bool
+) -> RenderSpec:
     for state in simulation.states:
         if state.horizon_years == horizon_years:
             break
     else:
         raise ConflictError("Cet horizon n'a pas été simulé.")
+    if animated:
+        if simulation.growth is None:
+            raise ConflictError("Ce calcul est trop ancien pour être animé : relancez-le.")
+        if state is not simulation.states[-1]:
+            raise ConflictError("L'animation va toujours jusqu'au dernier horizon.")
     return RenderSpec(
         source_simulation_id=simulation.simulation_id,
         scenario_id=scenario.scenario_id if scenario else None,
@@ -131,6 +138,7 @@ def _render_spec(simulation: Simulation, horizon_years: int, scenario: Scenario 
         engine_version=simulation.engine_version,
         input_revision=simulation.input_revision,
         horizon_years=horizon_years,
+        growth=tuple(simulation.growth) if animated else None,
         sun=simulation.parameters,
         parcel=simulation.parcel,
         plants=tuple(
@@ -508,11 +516,13 @@ class Store:
                 return scenario.reference, None
         raise NotFoundError("Simulation introuvable.")
 
-    def create_render(self, project_id: str, simulation_id: str, horizon_years: int) -> Render:
+    def create_render(
+        self, project_id: str, simulation_id: str, horizon_years: int, *, animated: bool = False
+    ) -> Render:
         with self._transaction() as db:
             self._load(db, project_id)
             simulation, scenario = self._find_simulation(db, project_id, simulation_id)
-            spec = _render_spec(simulation, horizon_years, scenario)
+            spec = _render_spec(simulation, horizon_years, scenario, animated=animated)
             return self._queue_render(db, project_id, spec)
 
     def retry_render(self, project_id: str, render_id: str) -> Render:
@@ -555,7 +565,8 @@ class Store:
         """Refait simulation, scénarios et rendus sur le jardin actuel : tout, ou rien.
 
         Les réglages sont repris de la dernière simulation et de chaque scénario. Chaque couple
-        (futur, horizon) déjà rendu est redemandé une fois. Les anciens résultats sont conservés.
+        (futur, horizon) déjà rendu, fixe ou animé, est redemandé une fois. Les anciens résultats
+        sont conservés.
         """
         with self._transaction() as db:
             before = self._snapshot(db, project_id)
@@ -572,12 +583,13 @@ class Store:
             for previous in before.scenarios:
                 scenario = self._rerun_scenario(db, before.project, previous, previous)
                 sources[scenario.scenario_id] = scenario.variant, scenario
-            for scenario_id, horizon_years in dict.fromkeys(
-                (render.spec.scenario_id, render.spec.horizon_years) for render in before.renders
+            for scenario_id, horizon_years, animated in dict.fromkeys(
+                (spec.scenario_id, spec.horizon_years, spec.growth is not None)
+                for spec in (render.spec for render in before.renders)
             ):
                 if scenario_id in sources:
                     simulation, scenario = sources[scenario_id]
-                    spec = _render_spec(simulation, horizon_years, scenario)
+                    spec = _render_spec(simulation, horizon_years, scenario, animated=animated)
                     self._queue_render(db, project_id, spec)
 
     def render(self, project_id: str, render_id: str) -> Render:
