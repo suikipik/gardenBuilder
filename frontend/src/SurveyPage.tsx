@@ -225,7 +225,10 @@ export function SurveyPage({ projectId }: { projectId: string }) {
       <p>
         <a href="#/">← Tous les jardins</a> · <a href={`#/projects/${projectId}`}>Plan</a>
       </p>
-      <h1>Relevé{name && ` : ${name}`}</h1>
+      <h1 className="brand">
+        <img src="/logo.svg" alt="" />
+        <span>Relevé{name && ` : ${name}`}</span>
+      </h1>
 
       <p role="status">
         {fix ? `Position à ± ${Math.round(fix.coords.accuracy)} m` : positionError || "GPS…"}

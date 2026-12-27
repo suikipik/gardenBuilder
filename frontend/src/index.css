@@ -630,3 +630,16 @@ td.replaced {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  line-height: 1.2;
+}
+
+.brand img {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 22%;
+}

@@ -32,7 +32,10 @@ export function HomePage() {
 
   return (
     <>
-      <h1>Garden Builder</h1>
+      <h1 className="brand">
+        <img src="/logo.svg" alt="" />
+        Garden Builder
+      </h1>
       <p>Une photo de votre jardin devient un plan à l'échelle.</p>
       <form className="toolbar" onSubmit={create}>
         <label>

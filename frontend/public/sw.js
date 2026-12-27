@@ -9,7 +9,7 @@ const MATCH = { ignoreVary: true };
 async function store(page) {
   const cache = await caches.open(CACHE);
   const html = await page.clone().text();
-  // Sans doublon : `addAll` les refuse, et l'icône est citée deux fois.
+  // Sans doublon : `addAll` les refuse.
   const files = [
     ...new Set([...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((match) => match[1])),
   ];
@@ -19,7 +19,7 @@ async function store(page) {
   await cache.put("/", page);
   for (const request of await cache.keys()) {
     const { pathname } = new URL(request.url);
-    if (pathname.startsWith("/assets/") && !files.includes(pathname)) await cache.delete(request, MATCH);
+    if (pathname !== "/" && !files.includes(pathname)) await cache.delete(request, MATCH);
   }
 }
 
