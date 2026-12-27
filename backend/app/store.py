@@ -161,7 +161,7 @@ class Store:
         self._photos_dir = data_dir / "photos"
         self._renders_dir = data_dir / "renders"
         self._photos_dir.mkdir(parents=True, exist_ok=True)
-        with self._transaction() as db:
+        with self.transaction() as db:
             db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS projects (
@@ -228,7 +228,7 @@ class Store:
             )
 
     @contextmanager
-    def _transaction(self) -> Iterator[sqlite3.Connection]:
+    def transaction(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self._db_path, isolation_level=None)
         db.row_factory = sqlite3.Row
         try:
@@ -279,7 +279,7 @@ class Store:
     def create(self, name: str) -> Project:
         now = datetime.now(UTC)
         project = Project(id=str(uuid4()), name=name, created_at=now, updated_at=now, revision=1)
-        with self._transaction() as db:
+        with self.transaction() as db:
             db.execute(
                 "INSERT INTO projects (id, name, created_at, updated_at, revision)"
                 " VALUES (?, ?, ?, ?, ?)",
@@ -288,7 +288,7 @@ class Store:
         return project
 
     def list(self) -> list[ProjectListItem]:
-        with self._transaction() as db:
+        with self.transaction() as db:
             rows = db.execute(
                 "SELECT id, name, created_at, updated_at, revision, plan IS NOT NULL AS has_plan"
                 " FROM projects"
@@ -297,7 +297,7 @@ class Store:
         return [ProjectListItem(**dict(row)) for row in rows]
 
     def get(self, project_id: str) -> Project:
-        with self._transaction() as db:
+        with self.transaction() as db:
             return self._load(db, project_id)
 
     def photo_path(self, photo: Photo) -> Path:
@@ -306,7 +306,7 @@ class Store:
     def set_photo(self, project_id: str, photo: Photo, content: bytes) -> Project:
         path = self.photo_path(photo)
         try:
-            with self._transaction() as db:
+            with self.transaction() as db:
                 project = self._load(db, project_id)
                 if project.plan:
                     # Le plan est calibré sur les pixels de cette photo.
@@ -323,7 +323,7 @@ class Store:
         return project
 
     def set_plan(self, project_id: str, plan: PlanInput) -> Project:
-        with self._transaction() as db:
+        with self.transaction() as db:
             project = self._load(db, project_id)
             if project.photo is None:
                 raise ConflictError("Importez une photo avant d'enregistrer le plan.")
@@ -354,7 +354,7 @@ class Store:
         if plan is None:
             raise ConflictError("Enregistrez le plan avant d'importer le relief.")
         terrain = build(plan.parcel) if build else None
-        with self._transaction() as db:
+        with self.transaction() as db:
             project = self._load(db, project_id)
             if project.plan != plan:
                 raise ConflictError("Le plan a changé pendant l'import : recommencez.")
@@ -364,7 +364,7 @@ class Store:
         return project
 
     def set_inventory(self, project_id: str, inventory: Inventory) -> Project:
-        with self._transaction() as db:
+        with self.transaction() as db:
             project = self._load(db, project_id)
             if project.plan is None:
                 raise ConflictError("Enregistrez le plan avant de placer des plantes.")
@@ -377,7 +377,7 @@ class Store:
         # Le calcul se fait hors transaction, sur une copie du projet à une révision donnée.
         project = self.get(project_id)
         simulation = _simulate(project, project.inventory, parameters)
-        with self._transaction() as db:
+        with self.transaction() as db:
             self._insert_simulation(db, simulation)
         return simulation
 
@@ -389,7 +389,7 @@ class Store:
         )
 
     def latest_simulation(self, project_id: str) -> Simulation | None:
-        with self._transaction() as db:
+        with self.transaction() as db:
             self._load(db, project_id)
             row = db.execute(
                 "SELECT data FROM simulations WHERE project_id = ? ORDER BY sequence DESC LIMIT 1",
@@ -415,12 +415,12 @@ class Store:
         )
 
     def scenarios(self, project_id: str) -> tuple[Scenario, ...]:
-        with self._transaction() as db:
+        with self.transaction() as db:
             self._load(db, project_id)
             return self._load_scenarios(db, project_id)
 
     def create_scenario(self, project_id: str, definition: ScenarioInput) -> Scenario:
-        with self._transaction() as db:
+        with self.transaction() as db:
             project = self._load(db, project_id)
             scenario = Scenario(
                 **dict(definition),
@@ -439,7 +439,7 @@ class Store:
         self, project_id: str, scenario_id: str, definition: ScenarioInput
     ) -> Scenario:
         """Relance un scénario, modifié ou non, sur l'état actuel du jardin."""
-        with self._transaction() as db:
+        with self.transaction() as db:
             project = self._load(db, project_id)
             for previous in self._load_scenarios(db, project_id):
                 if previous.scenario_id == scenario_id:
@@ -519,7 +519,7 @@ class Store:
     def create_render(
         self, project_id: str, simulation_id: str, horizon_years: int, *, animated: bool = False
     ) -> Render:
-        with self._transaction() as db:
+        with self.transaction() as db:
             self._load(db, project_id)
             simulation, scenario = self._find_simulation(db, project_id, simulation_id)
             spec = _render_spec(simulation, horizon_years, scenario, animated=animated)
@@ -527,14 +527,14 @@ class Store:
 
     def retry_render(self, project_id: str, render_id: str) -> Render:
         """Refait la même demande sous un nouvel identifiant ; l'échec reste consultable."""
-        with self._transaction() as db:
+        with self.transaction() as db:
             failed = self._load_render(db, project_id, render_id)
             if failed.status != "failed":
                 raise ConflictError("Seul un rendu en erreur peut être relancé.")
             return self._queue_render(db, project_id, failed.spec)
 
     def renders(self, project_id: str) -> tuple[Render, ...]:
-        with self._transaction() as db:
+        with self.transaction() as db:
             self._load(db, project_id)
             return self._load_renders(db, project_id)
 
@@ -558,7 +558,7 @@ class Store:
         )
 
     def snapshot(self, project_id: str) -> Snapshot:
-        with self._transaction() as db:
+        with self.transaction() as db:
             return self._snapshot(db, project_id)
 
     def replay(self, project_id: str) -> None:
@@ -568,7 +568,7 @@ class Store:
         (futur, horizon) déjà rendu, fixe ou animé, est redemandé une fois. Les anciens résultats
         sont conservés.
         """
-        with self._transaction() as db:
+        with self.transaction() as db:
             before = self._snapshot(db, project_id)
             if not before.simulations and not before.scenarios:
                 raise ConflictError("Lancez d'abord une simulation ou un scénario.")
@@ -593,7 +593,7 @@ class Store:
                     self._queue_render(db, project_id, spec)
 
     def render(self, project_id: str, render_id: str) -> Render:
-        with self._transaction() as db:
+        with self.transaction() as db:
             return self._load_render(db, project_id, render_id)
 
     def scene_path(self, project_id: str, render_id: str) -> Path:
@@ -606,7 +606,7 @@ class Store:
 
     def claim_render(self) -> Render | None:
         """Passe la plus ancienne demande en attente à « en cours » et la renvoie."""
-        with self._transaction() as db:
+        with self.transaction() as db:
             row = db.execute(
                 "UPDATE renders SET status = 'running', started_at = ? WHERE sequence ="
                 " (SELECT MIN(sequence) FROM renders WHERE status = 'queued') RETURNING *",
@@ -615,7 +615,7 @@ class Store:
         return self._to_render(row) if row else None
 
     def finish_render(self, manifest: Manifest) -> None:
-        with self._transaction() as db:
+        with self.transaction() as db:
             db.execute(
                 "UPDATE renders SET status = ?, finished_at = ?, manifest = ? WHERE render_id = ?",
                 (
@@ -627,7 +627,7 @@ class Store:
             )
 
     def requeue_interrupted_renders(self) -> None:
-        with self._transaction() as db:
+        with self.transaction() as db:
             db.execute(
                 "UPDATE renders SET status = 'queued', started_at = NULL WHERE status = 'running'"
             )

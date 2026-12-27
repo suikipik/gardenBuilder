@@ -50,7 +50,7 @@ export function ProjectPage({ id, step, itemId }: Props) {
   return (
     <>
       <p>
-        <a href="#/">← Tous les jardins</a>
+        <a href="#/">← Tous les jardins</a> · <a href={`#/survey/${id}`}>Relevé sur place</a>
       </p>
       {project && <h1>{project.name}</h1>}
       {error && <p role="alert">{error}</p>}

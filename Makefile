@@ -1,4 +1,4 @@
-.PHONY: install dev dev-api dev-web check check-api check-web e2e
+.PHONY: install dev dev-api dev-web check check-api check-web e2e telephone claude-telephone
 
 install:
 	cd backend && uv sync --locked
@@ -24,3 +24,11 @@ check-web:
 
 e2e:
 	cd frontend && npm run test:e2e
+
+# Application sur le téléphone, par Tailscale ; à relancer pour la mettre à jour.
+telephone:
+	scripts/telephone.sh
+
+# Claude Code sur ce dossier, piloté depuis l'appli Claude du téléphone.
+claude-telephone:
+	scripts/claude-telephone.sh

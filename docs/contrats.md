@@ -90,6 +90,23 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 
 `POST …/replay` refait la dernière simulation, tous les scénarios et chaque couple (futur, horizon) déjà rendu, fixe ou animé, sur le jardin actuel et avec les mêmes réglages. Si un calcul est refusé, rien n'est enregistré. Les anciens résultats sont conservés. À jardin et versions égaux, les résultats et les fichiers GLB sont identiques.
 
+## Relevé du terrain (`schema_version` 1.0)
+
+`GET /api/projects/{id}/observations` ; `PUT` et `DELETE …/observations/{observation_id}`.
+
+- Un relevé est un constat : il ne change ni le plan, ni l'inventaire, ni `revision`.
+- `observation_id` est un UUID choisi par le téléphone. Renvoyer le même relevé après une coupure rend celui déjà enregistré.
+- **Envoi** (formulaire) : `observation` (`captured_at` avec fuseau, `note`, `position`), jusqu'à 12 `photos` et un `audio`. Il faut au moins une photo, un mémo ou une note.
+- `position` : latitude, longitude, précision annoncée et heure de la mesure. C'est celle du téléphone, pas du sujet. Seule donnée en degrés enregistrée par l'application, elle reste dans la base locale et n'est pas convertie en position sur le plan.
+- Les photos sont redressées, réduites à 2560 px et réenregistrées sans métadonnées, dans `data/observations/`.
+- `transcript` : `pending`, `completed` ou `failed`. Whisper tourne sur le Mac. Sans le groupe `voice`, le mémo reste en attente ; un échec est retenté au démarrage suivant.
+- `processed_at` : le jardin a été mis à jour d'après ce relevé.
+
+## Accès à l'API
+
+- Le serveur n'écoute que sur 127.0.0.1. Une demande relayée par Tailscale doit porter l'identité `GARDEN_TAILSCALE_USER` ; sans cette variable, tout accès distant est refusé.
+- Une modification demandée par une page d'un autre site est refusée.
+
 ## Limites connues
 
 - Les tailles adultes et les taux de croissance sont des ordres de grandeur, non calés sur des mesures. Sol, eau, climat, taille et concurrence sont ignorés.

@@ -32,3 +32,7 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]
+voice = [
+    "av>=12,<16",
+    "faster-whisper>=1.2.1",
+]

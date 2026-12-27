@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
+    AwareDatetime,
     BaseModel,
     Field,
     FiniteFloat,
@@ -466,3 +467,42 @@ class Overview(BaseModel):
     simulations: list[ResultOverview]
     scenarios: list[ScenarioOverview]
     renders: list[RenderOverview]
+
+
+class ObservationPosition(BaseModel):
+    """Position du téléphone, pas celle de ce qui est photographié."""
+
+    latitude_deg: Annotated[FiniteFloat, Field(ge=-90, le=90)]
+    longitude_deg: Annotated[FiniteFloat, Field(ge=-180, le=180)]
+    # Rayon annoncé par le téléphone.
+    accuracy_m: Annotated[FiniteFloat, Field(ge=0)]
+    measured_at: AwareDatetime
+
+
+class ObservationInput(BaseModel):
+    schema_version: Literal["1.0"] = "1.0"
+    captured_at: AwareDatetime
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] = ""
+    position: ObservationPosition | None = None
+
+
+class Audio(BaseModel):
+    media_type: str
+    size_bytes: int
+
+
+class Transcript(BaseModel):
+    status: Literal["pending", "completed", "failed"]
+    text: str = ""
+    error: str | None = None
+
+
+class Observation(ObservationInput):
+    observation_id: str
+    project_id: str
+    received_at: datetime
+    photos: list[Photo]
+    audio: Audio | None
+    transcript: Transcript | None
+    # Renseigné quand le jardin a été mis à jour d'après ce relevé.
+    processed_at: datetime | None = None

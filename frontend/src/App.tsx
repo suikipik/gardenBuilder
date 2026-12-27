@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { HomePage } from "./HomePage";
 import { ProjectPage, type Step } from "./ProjectPage";
+import { lastSurvey, SurveyPage } from "./SurveyPage";
 
 function subscribe(onChange: () => void) {
   window.addEventListener("hashchange", onChange);
@@ -14,9 +15,15 @@ export function App() {
       hash,
     ) ?? [];
 
+  // L'appli installée s'ouvre sur `#/survey` : le relevé du dernier jardin visité.
+  const survey = /^#\/survey(?:\/([\w-]+))?$/.exec(hash);
+  const surveyId = survey && (survey[1] ?? lastSurvey());
+
   return (
     <main>
-      {projectId ? (
+      {surveyId ? (
+        <SurveyPage key={surveyId} projectId={surveyId} />
+      ) : projectId ? (
         <ProjectPage key={projectId} id={projectId} step={step as Step} itemId={itemId} />
       ) : (
         <HomePage />
