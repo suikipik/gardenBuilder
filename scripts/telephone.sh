@@ -97,6 +97,8 @@ uv sync --frozen --group voice -q
 CLAUDE="$(command -v claude || true)"
 [ -n "$CLAUDE" ] || echo "Claude Code n'est pas installé : l'assistant de l'application ne répondra pas."
 SERVICE_PATH="$(dirname "$(command -v uv)"):$(dirname "$(readlink -f "$(command -v node)")"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+# Sans ce dossier, un déploiement lancé depuis l'application ne retrouverait plus Claude Code.
+[ -z "$CLAUDE" ] || SERVICE_PATH="$(dirname "$CLAUDE"):$SERVICE_PATH"
 start_service server "$ROOT/backend" "GARDEN_WEB_DIR=$ROOT/data/web
 GARDEN_TAILSCALE_USER=$OWNER
 GARDEN_ASSISTANT=on
