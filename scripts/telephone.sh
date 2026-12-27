@@ -92,9 +92,15 @@ npx vite build --outDir "$ROOT/data/web" --emptyOutDir --logLevel warn
 cd "$ROOT/backend"
 uv sync --frozen --group voice -q
 
-SERVICE_PATH="$(dirname "$(command -v uv)"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+# L'assistant lance Claude Code, la vérification et le déploiement : le service doit trouver les mêmes outils.
+# Vrai dossier de Node, car celui de fnm est temporaire et disparaît au redémarrage.
+CLAUDE="$(command -v claude || true)"
+[ -n "$CLAUDE" ] || echo "Claude Code n'est pas installé : l'assistant de l'application ne répondra pas."
+SERVICE_PATH="$(dirname "$(command -v uv)"):$(dirname "$(readlink -f "$(command -v node)")"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 start_service server "$ROOT/backend" "GARDEN_WEB_DIR=$ROOT/data/web
 GARDEN_TAILSCALE_USER=$OWNER
+GARDEN_ASSISTANT=on
+GARDEN_CLAUDE_BIN=$CLAUDE
 PYTHONUNBUFFERED=1" \
   "$(command -v uv)" run --frozen --group voice uvicorn --factory app.main:create_app \
   --host 127.0.0.1 --port $PORT --no-proxy-headers

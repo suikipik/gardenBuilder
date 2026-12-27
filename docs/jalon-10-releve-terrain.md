@@ -10,21 +10,22 @@ Objectif : ouvrir l'application sur le téléphone, au bord des mares et sans Wi
 |Tailscale Serve, jamais Funnel|Identité Tailscale vérifiée par l'API, donc pas de jeton à recopier|
 |Appli installable, QR code|L'interface s'ouvre aussi sans réseau|
 |Whisper large-v3-turbo sur le Mac|Le mémo est gardé et transcrit après coup : aucune attente sur place|
-|Panneau « Améliorations » bloqué à distance|Remplacé par Remote Control, fonction officielle de Claude Code|
+|Panneau « Améliorations » : analyse, feu vert, implémentation à part, vérification, déploiement|Utilisable à distance, sous l'identité Tailscale du propriétaire ; traite aussi les relevés du jardin|
 
-Recoder un panneau qui exécute du code à distance aurait doublé le travail et ajouté un risque. Remote Control apporte déjà la conversation, la dictée, les photos et les demandes d'autorisation dans l'appli Claude.
+Remote Control, la fonction officielle de Claude Code, a d'abord été essayée. Elle obligeait à quitter l'application en plein relevé : l'utilisateur, seul à s'en servir, a préféré une intégration directe.
 
 ## Parcours
 
 1. L'icône ouvre le relevé du dernier jardin.
 2. Photo, mémo, note, puis « Enregistrer le relevé ». Tout est d'abord écrit dans le téléphone.
 3. Dès que le réseau répond, le relevé part ; il n'est effacé du téléphone qu'une fois reçu.
-4. Dans la session Claude « Garden Builder » : « traite mes relevés ». Claude propose, l'utilisateur valide, le jardin est mis à jour (skill `releve`).
+4. « Parler à Claude » : « traite mes relevés ». Claude propose, l'utilisateur touche « Appliquer au jardin ».
 
 ## Choix
 
 - **Un relevé ne modifie pas le jardin.** Une photo et une phrase ne suffisent pas à placer une plante sans relecture.
 - **Vie privée.** Photos sans métadonnées, transcription locale, GPS dans la base locale. Les photos partent chez Anthropic seulement quand on demande à Claude de les regarder.
+- **Claude propose, l'utilisateur appuie.** Pendant la discussion, Claude n'a aucun outil d'écriture ; ses propositions passent par les contrats de l'application.
 - **Pas de boussole.** Sur les premières photos du terrain, le cap du téléphone était faux de 75 à 105°.
 
 ## Limites

@@ -1,4 +1,4 @@
-.PHONY: install dev dev-api dev-web check check-api check-web telephone claude-telephone
+.PHONY: install dev dev-api dev-web check check-api check-web telephone
 
 install:
 	cd backend && uv sync --locked
@@ -25,7 +25,3 @@ check-web:
 # Application sur le téléphone, par Tailscale ; à relancer pour la mettre à jour.
 telephone:
 	scripts/telephone.sh
-
-# Claude Code sur ce dossier, piloté depuis l'appli Claude du téléphone.
-claude-telephone:
-	scripts/claude-telephone.sh

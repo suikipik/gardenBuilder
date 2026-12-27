@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { AssistantPage } from "./AssistantPage";
 import { HomePage } from "./HomePage";
 import { ProjectPage, type Step } from "./ProjectPage";
 import { lastSurvey, SurveyPage } from "./SurveyPage";
@@ -19,9 +20,13 @@ export function App() {
   const survey = /^#\/survey(?:\/([\w-]+))?$/.exec(hash);
   const surveyId = survey && (survey[1] ?? lastSurvey());
 
+  const [, assistantId] = /^#\/assistant\/([\w-]+)$/.exec(hash) ?? [];
+
   return (
     <main>
-      {surveyId ? (
+      {assistantId ? (
+        <AssistantPage key={assistantId} projectId={assistantId} />
+      ) : surveyId ? (
         <SurveyPage key={surveyId} projectId={surveyId} />
       ) : projectId ? (
         <ProjectPage key={projectId} id={projectId} step={step as Step} itemId={itemId} />

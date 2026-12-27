@@ -431,3 +431,48 @@ export const observationPhotoUrl = (observation: Observation, photo: Photo) =>
 
 export const observationAudioUrl = (observation: Observation) =>
   `/api${observationPath(observation)}/audio`;
+
+export interface AssistantState {
+  status: "idle" | "thinking" | "implementing" | "checking" | "deploying";
+  project_id: string | null;
+  messages: { role: "user" | "claude"; text: string; at: string }[];
+  error: string | null;
+  garden: { project_id: string; changes: string[] } | null;
+  plan_ready: boolean;
+  change: { title: string; files: string; checks: Record<string, boolean> } | null;
+}
+
+export const getAssistant = () => request<AssistantState>("/assistant");
+
+export const sendMessage = (projectId: string, text: string) =>
+  request<AssistantState>("/assistant/messages", json("POST", { project_id: projectId, text }));
+
+export type AssistantAction =
+  | "reset"
+  | "stop"
+  | "apply"
+  | "reject"
+  | "implement"
+  | "abandon"
+  | "deploy";
+
+const ASSISTANT_ACTIONS: Record<AssistantAction, [method: string, path: string]> = {
+  reset: ["DELETE", "messages"],
+  stop: ["POST", "stop"],
+  apply: ["POST", "garden"],
+  reject: ["DELETE", "garden"],
+  implement: ["POST", "code"],
+  abandon: ["DELETE", "code"],
+  deploy: ["POST", "code/deploy"],
+};
+
+export function actOnAssistant(action: AssistantAction) {
+  const [method, path] = ASSISTANT_ACTIONS[action];
+  return request<AssistantState>(`/assistant/${path}`, { method });
+}
+
+export function dictate(audio: Blob) {
+  const body = new FormData();
+  body.append("audio", audio, "memo");
+  return request<{ text: string }>("/assistant/dictation", { method: "POST", body });
+}

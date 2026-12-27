@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable
 from importlib.util import find_spec
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 
 from app.catalog import CATALOG
 from app.models import Transcript
@@ -63,6 +63,7 @@ class TranscriptionWorker:
         self._observations = observations
         self._loader = loader
         self._transcribe: Transcribe | None = None
+        self._lock = Lock()
         # Un mémo en échec est retenté au prochain démarrage, pas en boucle.
         self._failed: set[str] = set()
         self._wake = Event()
@@ -82,6 +83,16 @@ class TranscriptionWorker:
         self._wake.set()
         if self._thread:
             self._thread.join()
+
+    @property
+    def available(self) -> bool:
+        return self._loader is not None
+
+    def transcribe(self, path: Path) -> str:
+        """Une transcription à la fois, dictée ou mémo, avec un seul modèle en mémoire."""
+        with self._lock:
+            self._transcribe = self._transcribe or self._loader()
+            return self._transcribe(path)
 
     def notify(self) -> None:
         self._wake.set()
@@ -104,8 +115,7 @@ class TranscriptionWorker:
             and (observation := self._observations.next_untranscribed(self._failed))
         ):
             try:
-                self._transcribe = self._transcribe or self._loader()
-                text = self._transcribe(self._observations.audio_path(observation))
+                text = self.transcribe(self._observations.audio_path(observation))
                 transcript = Transcript(status="completed", text=text)
             except Exception as error:
                 logger.exception("Mémo %s non transcrit.", observation.observation_id)

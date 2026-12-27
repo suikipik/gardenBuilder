@@ -17,6 +17,7 @@ Référence produit : `docs/specification.md`. Lire la section du jalon concern�
 - La simulation est déterministe et enregistre la version du moteur et la révision des entrées.
 - Un scénario ne modifie jamais sa référence ; un RenderSpec soumis est immuable.
 - Un relevé du terrain ne modifie jamais le jardin de lui-même. Sa position GPS ne sort pas de la base locale (skill `releve`).
+- L'assistant intégré (`backend/app/assistant.py`) lit et propose ; seul un appui de l'utilisateur modifie le jardin ou le code. Ne pas élargir ses droits sans accord.
 - L'accès distant passe par `tailscale serve`, jamais `tailscale funnel`.
 - POC : la vitesse passe avant la qualité pour l'instant. Pas de tests automatisés ni de CI, même si la spécification en demande ; `make check` et un essai rapide suffisent. Ne jamais déclarer vérifié ce qui n'a pas été essayé.
 - Interface et documentation en français, code en anglais.

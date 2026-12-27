@@ -363,9 +363,13 @@ class Store:
             self._save(db, project)
         return project
 
-    def set_inventory(self, project_id: str, inventory: Inventory) -> Project:
+    def set_inventory(
+        self, project_id: str, inventory: Inventory, *, expected_revision: int | None = None
+    ) -> Project:
         with self.transaction() as db:
             project = self._load(db, project_id)
+            if expected_revision not in (None, project.revision):
+                raise ConflictError("Le jardin a changé depuis cette proposition. Redemandez-la.")
             if project.plan is None:
                 raise ConflictError("Enregistrez le plan avant de placer des plantes.")
             project.inventory = inventory

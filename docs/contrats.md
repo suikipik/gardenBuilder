@@ -102,9 +102,21 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - `transcript` : `pending`, `completed` ou `failed`. Whisper tourne sur le Mac. Sans le groupe `voice`, le mémo reste en attente ; un échec est retenté au démarrage suivant.
 - `processed_at` : le jardin a été mis à jour d'après ce relevé.
 
+## Assistant (`/api/assistant`)
+
+Une seule conversation avec Claude Code, dans `data/assistant/state.json`. Active seulement si `GARDEN_ASSISTANT=on`, donc dans le service du téléphone. Chaque appel renvoie l'état complet.
+
+- `status` : `idle`, `thinking`, `implementing`, `checking` ou `deploying`. Le travail continue si le téléphone se déconnecte.
+- `POST …/messages` : Claude reçoit le plan, l'inventaire et les relevés à traiter, sans position GPS. Il n'a que des outils de lecture ; la base et le relief lui sont interdits.
+- `garden` : proposition validée comme une saisie à la main, liée à une `revision`. `POST …/garden` l'applique, sauf si le jardin a changé, et marque les relevés comme traités.
+- `POST …/code` : implémente le plan validé dans le dossier voisin `…-assistant`, sur une branche `assistant/…`. Le serveur commite et relance lui-même `make check` : lint, types et build.
+- `POST …/code/deploy` : seulement si la vérification passe et que `main` n'a pas bougé. Si la nouvelle version ne démarre pas, la précédente revient. Rien n'est poussé sur GitHub.
+- `POST …/dictation` : transcrit une demande sans conserver le son.
+
 ## Accès à l'API
 
 - Le serveur n'écoute que sur 127.0.0.1. Une demande relayée par Tailscale doit porter l'identité `GARDEN_TAILSCALE_USER` ; sans cette variable, tout accès distant est refusé.
+- En local, seuls les noms `127.0.0.1` et `localhost` sont acceptés.
 - Une modification demandée par une page d'un autre site est refusée.
 
 ## Limites connues

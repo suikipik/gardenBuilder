@@ -1,4 +1,5 @@
 import os
+import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
@@ -10,6 +11,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Json
 
 from app.access import refusal
+from app.assistant import (
+    Assistant,
+    AssistantState,
+    MessageInput,
+    find_claude,
+)
 from app.catalog import CATALOG, Species
 from app.models import (
     ControlPoint,
@@ -30,6 +37,7 @@ from app.models import (
     SimulationInput,
 )
 from app.observations import (
+    AUDIO_SUFFIXES,
     MAX_AUDIO_BYTES,
     MAX_PHOTOS,
     InvalidAudioError,
@@ -49,8 +57,12 @@ from app.terrain import (
 from app.transcription import TranscriptionWorker, available_loader
 from app.worker import RenderWorker
 
-API_VERSION = "0.10.0"
+API_VERSION = "0.11.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+
+
+class Dictation(BaseModel):
+    text: str
 
 
 class Health(BaseModel):
@@ -64,6 +76,13 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     worker = RenderWorker(store)
     observations = ObservationStore(store, data_dir)
     transcriber = TranscriptionWorker(observations, available_loader())
+    assistant = Assistant(
+        store,
+        observations,
+        data_dir,
+        enabled=os.environ.get("GARDEN_ASSISTANT") == "on",
+        claude=find_claude(),
+    )
     remote_user = os.environ.get("GARDEN_TAILSCALE_USER")
 
     @asynccontextmanager
@@ -77,6 +96,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="Garden Builder API", version=API_VERSION, lifespan=lifespan)
     app.state.worker = worker
     app.state.observations = observations
+    app.state.transcriber = transcriber
 
     @app.middleware("http")
     async def check_access(request: Request, call_next):
@@ -255,6 +275,54 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         observation = observations.get(project_id, observation_id)
         path = observations.audio_path(observation)
         return FileResponse(path, media_type=observation.audio.media_type)
+
+    @app.get("/api/assistant")
+    def get_assistant() -> AssistantState:
+        return assistant.state()
+
+    @app.post("/api/assistant/messages", status_code=202)
+    def send_message(message: MessageInput) -> AssistantState:
+        return assistant.send(message)
+
+    @app.delete("/api/assistant/messages")
+    def reset_conversation() -> AssistantState:
+        return assistant.reset()
+
+    @app.post("/api/assistant/stop")
+    def stop_assistant() -> AssistantState:
+        return assistant.stop()
+
+    @app.post("/api/assistant/garden")
+    def apply_garden_proposal() -> AssistantState:
+        return assistant.apply_garden()
+
+    @app.delete("/api/assistant/garden")
+    def reject_garden_proposal() -> AssistantState:
+        return assistant.reject_garden()
+
+    @app.post("/api/assistant/code", status_code=202)
+    def implement_plan() -> AssistantState:
+        return assistant.implement()
+
+    @app.delete("/api/assistant/code")
+    def abandon_change() -> AssistantState:
+        return assistant.abandon()
+
+    @app.post("/api/assistant/code/deploy", status_code=202)
+    def deploy_change() -> AssistantState:
+        return assistant.deploy()
+
+    @app.post("/api/assistant/dictation")
+    def dictate(audio: UploadFile) -> Dictation:
+        """Transcrit une demande dictée. Le son n'est pas conservé."""
+        if not transcriber.available:
+            raise ConflictError("La dictée n'est pas installée sur ce serveur.")
+        content = audio.file.read(MAX_AUDIO_BYTES + 1)
+        suffix = AUDIO_SUFFIXES[check_audio(content, audio.content_type).media_type]
+        with tempfile.NamedTemporaryFile(suffix=suffix) as file:
+            file.write(content)
+            file.flush()
+            return Dictation(text=transcriber.transcribe(Path(file.name)))
 
     @app.get("/api/species")
     def list_species() -> list[Species]:

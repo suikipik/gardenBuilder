@@ -5,6 +5,8 @@ description: Traite les relevés faits sur le terrain avec le téléphone (photo
 
 # Relevés du terrain
 
+Pour une session Claude Code classique. L'assistant intégré à l'application a ses propres consignes (`backend/app/assistant.py`).
+
 L'utilisateur est souvent dehors, sur son téléphone, et dicte. Répondre court, en français. Une transcription peut déformer un nom de plante : interpréter, et faire confirmer en cas de doute.
 
 ## Traiter les relevés

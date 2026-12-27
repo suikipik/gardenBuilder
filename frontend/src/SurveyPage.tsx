@@ -75,8 +75,9 @@ export function SurveyPage({ projectId }: { projectId: string }) {
   const [offline, setOffline] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const sending = useRef(false);
+  // Un relevé est arrivé pendant un envoi : refaire un passage aussitôt après.
+  const again = useRef(false);
   // Toujours à jour : une note tapée pendant la réduction d'une photo ne se perd pas.
   const latest = useRef<Draft>(EMPTY);
   const { fix, error: positionError } = usePosition();
@@ -88,11 +89,17 @@ export function SurveyPage({ projectId }: { projectId: string }) {
 
   /** Envoie ce qui attend, puis relit la liste du Mac. Sans réseau, tout reste ici. */
   const synchronize = useCallback(async () => {
-    if (sending.current) return;
+    if (sending.current) {
+      again.current = true;
+      return;
+    }
     sending.current = true;
     try {
-      await flushQueue();
-      setReceived(await listObservations(projectId));
+      do {
+        again.current = false;
+        await flushQueue();
+        setReceived(await listObservations(projectId));
+      } while (again.current);
       setOffline("");
     } catch (cause) {
       setOffline((cause as Error).message);
@@ -217,7 +224,6 @@ export function SurveyPage({ projectId }: { projectId: string }) {
       setQueue(await listQueue());
     });
 
-  const request = `Traite mes nouveaux relevés du jardin « ${name} » avec le skill releve.`;
   const empty = !draft?.photos.length && !draft?.audio && !draft?.note.trim();
 
   return (
@@ -331,28 +337,11 @@ export function SurveyPage({ projectId }: { projectId: string }) {
         </section>
       )}
 
-      <section>
-        <h2>Demander à Claude</h2>
-        <p>
-          Copiez la demande, puis collez-la ou dictez la vôtre dans la session « Garden Builder ».
-        </p>
-        <div className="toolbar">
-          <button
-            type="button"
-            onClick={() =>
-              guard(async () => {
-                await navigator.clipboard.writeText(request);
-                setCopied(true);
-              })
-            }
-          >
-            {copied ? "Demande copiée" : "Copier la demande"}
-          </button>
-          <a href="https://claude.ai/code" target="_blank" rel="noreferrer">
-            Ouvrir Claude Code
-          </a>
-        </div>
-      </section>
+      <p>
+        <a className="big-link" href={`#/assistant/${projectId}`}>
+          Parler à Claude
+        </a>
+      </p>
 
       {received && (
         <section aria-label="Relevés reçus">

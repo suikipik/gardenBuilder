@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 _USER_HEADER = "tailscale-user-login"
 _RELAY_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto")
+_LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 _READ_METHODS = ("GET", "HEAD", "OPTIONS")
 
 
@@ -27,6 +28,9 @@ def refusal(method: str, headers: Mapping[str, str], remote_user: str | None) ->
     ).rstrip(".").endswith(".ts.net")
     if relayed and (not remote_user or headers.get(_USER_HEADER) != remote_user):
         return "Accès refusé : ce compte Tailscale n'est pas autorisé."
+    # Un site malveillant peut faire pointer son propre nom vers 127.0.0.1.
+    if not relayed and host not in _LOCAL_HOSTS:
+        return "Accès refusé : nom de serveur inconnu."
     # Une page d'un autre site, ouverte dans le même navigateur, ne doit rien pouvoir modifier.
     origin = headers.get("origin")
     if method not in _READ_METHODS and origin is not None:

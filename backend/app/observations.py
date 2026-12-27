@@ -218,3 +218,21 @@ class ObservationStore:
                 return
             current.transcript = transcript
             self._save(db, current)
+
+
+def describe(observation: Observation, observations: "ObservationStore") -> str:
+    """Résumé lisible par Claude. La position GPS n'y figure jamais."""
+    key, project = observation.observation_id, observation.project_id
+    lines = [f"- {key} · {observation.captured_at.astimezone():%d/%m/%Y %H:%M}"]
+    if observation.processed_at:
+        lines[0] += " · traité"
+    if observation.note:
+        lines.append(f"  note : {observation.note}")
+    if transcript := observation.transcript:
+        status = {"pending": "(transcription en attente)", "failed": "(transcription en échec)"}
+        lines.append(f"  mémo : {status.get(transcript.status) or transcript.text or '(silence)'}")
+    for photo in observation.photos:
+        lines.append(f"  photo : {observations.photo_path(project, key, photo.id)}")
+    if observation.position:
+        lines.append(f"  GPS enregistré, à ± {observation.position.accuracy_m:.0f} m")
+    return "\n".join(lines)
