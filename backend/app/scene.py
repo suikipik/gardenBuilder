@@ -14,13 +14,16 @@ from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 
 from app.assets import ASSETS, Material, Vertex, revolve
+from app.ground import Ground, Surface
 from app.growth import Mesh
 from app.models import RenderSpec
-from app.plants import DETAILED
+from app.plants import DETAILED, TREES
 
-GENERATOR_VERSION = "0.2.0"
+GENERATOR_VERSION = "0.3.0"
 
 GROUND_COLOR = "#a9bd8c"
+# Abords de la parcelle, visibles seulement s'il y a un relief.
+SURROUNDINGS_COLOR = "#98a785"
 WATER_COLOR = "#3f8fc4"
 ZONE_COLORS = {
     "terrace": "#c98a5b",
@@ -36,7 +39,7 @@ ZONE_COLORS = {
 TEXTURES_DIR = Path(__file__).parent / "textures"
 _MEDIA_TYPES = {".jpg": "image/jpeg", ".png": "image/png"}
 
-_FLOAT, _UINT, _UBYTE = 5126, 5125, 5121
+_FLOAT, _UINT, _USHORT, _UBYTE = 5126, 5125, 5123, 5121
 _ARRAY_BUFFER, _ELEMENT_BUFFER = 34962, 34963
 
 
@@ -92,12 +95,12 @@ class _Glb:
             max=[max(axis) for axis in zip(*stored, strict=True)],
         )
 
-    def _indices(self, indices: list[int]) -> int:
+    def _indices(self, indices: list[int], *, short: bool = False) -> int:
         return self._accessor(
             indices,
-            "I",
+            "H" if short else "I",
             _ELEMENT_BUFFER,
-            componentType=_UINT,
+            componentType=_USHORT if short else _UINT,
             type="SCALAR",
             count=len(indices),
         )
@@ -117,6 +120,34 @@ class _Glb:
                 }
             )
         self._meshes.append({"name": name, "primitives": primitives})
+        return len(self._meshes) - 1
+
+    def add_surface(self, name: str, color: str, surface: Surface) -> int:
+        def vectors(values, **bounds) -> int:
+            view = self._view(values.astype("<f4").tobytes(), target=_ARRAY_BUFFER)
+            self._accessors.append(
+                {
+                    "bufferView": view,
+                    "byteOffset": 0,
+                    "componentType": _FLOAT,
+                    "type": "VEC3",
+                    "count": len(values),
+                    **bounds,
+                }
+            )
+            return len(self._accessors) - 1
+
+        stored = surface.positions.astype("<f4")
+        primitive = {
+            "attributes": {
+                "POSITION": vectors(stored, min=stored.min(0).tolist(), max=stored.max(0).tolist()),
+                "NORMAL": vectors(surface.normals),
+            },
+            # Deux octets par indice suffisent presque toujours : le fichier s'allège d'un quart.
+            "indices": self._indices(surface.indices.tolist(), short=len(stored) < 65_535),
+            "material": self._material(color),
+        }
+        self._meshes.append({"name": name, "primitives": [primitive]})
         return len(self._meshes) - 1
 
     def add_textured_mesh(self, name: str, parts: list[Mesh]) -> int:
@@ -254,49 +285,79 @@ def _polygons(geometry: BaseGeometry) -> BaseGeometry:
     return union_all([part for part in getattr(geometry, "geoms", [geometry]) if part.area > 1e-6])
 
 
-def _add_ground(glb: _Glb, spec: RenderSpec) -> None:
+def _add_ground(glb: _Glb, spec: RenderSpec, ground: Ground | None) -> None:
     # Du dessus vers le dessous. Chaque surface est découpée par les précédentes : tout reste au
     # niveau du sol, sans superposition qui scintillerait à l'écran.
+    parcel = spec.parcel
     layers = [
         *(
             (stream.id, "stream", WATER_COLOR, LineString(stream.path).buffer(stream.width_m / 2))
-            for stream in spec.parcel.watercourses
+            for stream in parcel.watercourses
         ),
         *(
             (zone.id, zone.type, ZONE_COLORS[zone.type], Polygon(zone.polygon))
-            for zone in reversed(spec.parcel.zones)
+            for zone in reversed(parcel.zones)
         ),
-        (spec.parcel.parcel_id, "ground", GROUND_COLOR, Polygon(spec.parcel.boundary)),
+        (parcel.parcel_id, "ground", GROUND_COLOR, Polygon(parcel.boundary)),
     ]
+    if ground:
+        layers.append((parcel.parcel_id, "surroundings", SURROUNDINGS_COLOR, ground.extent))
     covered = Polygon()
     for object_id, kind, color, surface in layers:
         visible = _polygons(surface.difference(covered))
         covered = covered.union(surface)
         if visible.is_empty:
             continue
-        vertices, indices = _flat(visible)
-        mesh = glb.add_mesh(kind, [(color, vertices, indices)])
+        if ground:
+            relief = ground.surface(visible, water=kind in ("pond", "stream"))
+            # Une zone des abords peut se trouver hors du relief.
+            if relief is None:
+                continue
+            mesh = glb.add_surface(kind, color, relief)
+        else:
+            mesh = glb.add_mesh(kind, [(color, *_flat(visible))])
         glb.add_node(kind, mesh, extras={"object_id": object_id, "kind": kind})
 
 
 def build_scene(spec: RenderSpec) -> bytes:
     glb = _Glb()
-    _add_ground(glb, spec)
+    terrain = spec.parcel.terrain
+    ground = Ground(spec.parcel, terrain) if terrain else None
+    _add_ground(glb, spec, ground)
     meshes: dict[str, int] = {}
     for plant in spec.plants:
         key = plant.asset_key
         x, y = plant.position_m
-        placement = {"translation": [x, 0, -y], "extras": {"plant_id": plant.plant_id}}
+        foot = ground.height(x, y) if ground else 0
+        placement = {"translation": [x, foot, -y], "extras": {"plant_id": plant.plant_id}}
+        # Un arbre garde son tronc vertical, une plante basse et large épouse la pente.
+        draped = ground is not None and key not in TREES
+        crown = plant.crown_diameter_m
         if key in DETAILED:
             # Construite à sa taille : ni les feuilles ni l'écorce ne sont étirées.
-            parts = DETAILED[key](plant.plant_id, plant.height_m, plant.crown_diameter_m)
+            parts = DETAILED[key](plant.plant_id, plant.height_m, crown)
+            if draped:
+                parts = [p._replace(positions=ground.drape(p.positions, x, y)) for p in parts]
             glb.add_node(plant.name, glb.add_textured_mesh(key, parts), **placement)
             continue
         if key not in ASSETS:
             raise UnknownAssetError(f"Modèle 3D absent du catalogue : {key}.")
-        if key not in meshes:
+        if draped or key not in meshes:
             shapes = [(part.color, *revolve(part.profile)) for part in ASSETS[key]]
+        if draped:
+            # Le glTF ne sait pas incliner un modèle partagé sans incliner ses verticales.
+            size = plant.height_m
+            shapes = [
+                (
+                    color,
+                    ground.drape([(a * crown, b * size, c * crown) for a, b, c in points], x, y),
+                    indices,
+                )
+                for color, points, indices in shapes
+            ]
+            glb.add_node(plant.name, glb.add_mesh(key, shapes), **placement)
+            continue
+        if key not in meshes:
             meshes[key] = glb.add_mesh(key, shapes)
-        crown = plant.crown_diameter_m
         glb.add_node(plant.name, meshes[key], scale=[crown, plant.height_m, crown], **placement)
     return glb.to_bytes()

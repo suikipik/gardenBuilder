@@ -42,14 +42,30 @@ export interface InventoryInput {
 
 export interface Watercourse {
   id: string;
+  /** De l'amont vers l'aval. */
   path: Point[];
   width_m: number;
+  /** Hauteur entre le sol voisin et l'eau ; valeur courante si absente. */
+  water_drop_m?: number | null;
 }
 
 export interface Zone {
   id: string;
   type: ZoneType;
   polygon: Point[];
+  /** Pour une mare seulement. */
+  water_drop_m?: number | null;
+}
+
+/** Relief : grille de hauteurs, ligne par ligne de bas en haut du plan. */
+export interface Terrain {
+  origin_m: Point;
+  spacing_m: number;
+  /** Relatives au point le plus bas. */
+  heights_m: number[][];
+  source: string;
+  imported_on: string;
+  fit_error_m: number;
 }
 
 export interface ParcelInput {
@@ -59,6 +75,10 @@ export interface ParcelInput {
   boundary: Point[];
   zones: Zone[];
   watercourses: Watercourse[];
+}
+
+export interface Parcel extends ParcelInput {
+  terrain?: Terrain | null;
 }
 
 export interface PlanInput {
@@ -85,7 +105,7 @@ export interface ProjectListItem extends ProjectSummary {
 
 export interface Project extends ProjectSummary {
   photo: Photo | null;
-  plan: { calibration: Calibration; parcel: ParcelInput & { parcel_id: string } } | null;
+  plan: { calibration: Calibration; parcel: Parcel & { parcel_id: string } } | null;
   inventory: InventoryInput;
 }
 
@@ -129,7 +149,7 @@ export interface Simulation {
   created_at: string;
   parameters: SimulationParameters;
   /** Copie des entrées au moment du calcul. */
-  parcel: ParcelInput;
+  parcel: Parcel;
   inventory: InventoryInput;
   states: HorizonState[];
 }
@@ -162,7 +182,7 @@ export interface Render {
     input_revision: number;
     horizon_years: number;
     sun: SimulationParameters;
-    parcel: ParcelInput;
+    parcel: Parcel;
     plants: { plant_id: string; name: string }[];
   };
   manifest: {
@@ -253,6 +273,23 @@ export const createProject = (name: string) =>
 
 export const savePlan = (id: string, plan: PlanInput) =>
   request<Project>(`/projects/${id}/plan`, json("PUT", plan));
+
+export interface ControlPoint {
+  latitude_deg: number;
+  longitude_deg: number;
+  position_m: Point;
+}
+
+/** Les points GPS servent au calage ; l'API ne les enregistre pas. */
+export function importTerrain(id: string, files: File[], points: ControlPoint[]) {
+  const body = new FormData();
+  for (const file of files) body.append("files", file);
+  body.append("control_points", JSON.stringify(points));
+  return request<Project>(`/projects/${id}/terrain`, { method: "PUT", body });
+}
+
+export const deleteTerrain = (id: string) =>
+  request<Project>(`/projects/${id}/terrain`, { method: "DELETE" });
 
 export const saveInventory = (id: string, inventory: InventoryInput) =>
   request<Project>(`/projects/${id}/inventory`, json("PUT", inventory));

@@ -1,7 +1,8 @@
-import { useId } from "react";
-import type { ParcelInput, Plant, PlantKind } from "./api";
+import { useId, useMemo, useState } from "react";
+import type { Parcel, Plant, PlantKind } from "./api";
 import { area, centroid, gridStep, pathLength, type Point } from "./geometry";
 import { formatNumber, KIND_LABEL, letter, ZONE_LABELS } from "./labels";
+import { contours, contourStep } from "./terrain";
 
 const ticks = (from: number, to: number, step: number) =>
   Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
@@ -18,7 +19,7 @@ export function crownBounds({
 }
 
 interface Props {
-  parcel: ParcelInput;
+  parcel: Parcel;
   plants?: (Plant & { kind: PlantKind; shadow_offset_m?: Point })[];
   /** Points à garder dans le cadre, pour comparer plusieurs états à la même échelle. */
   frame?: Point[];
@@ -41,6 +42,9 @@ export function PlanView({
   onHover,
 }: Props) {
   const clipId = useId();
+  const { terrain } = parcel;
+  const [showContours, setShowContours] = useState(true);
+  const lines = useMemo(() => (terrain ? contours(terrain) : []), [terrain]);
   const surroundings = focusParcel
     ? []
     : [
@@ -69,6 +73,19 @@ export function PlanView({
   const clampY = (y: number) => Math.min(maxY - unit * 3, Math.max(minY + unit * 3, y));
   const label = (value: number) => Number(value.toFixed(3)).toLocaleString("fr-FR");
   const path = (polygon: Point[]) => polygon.map(([x, y]) => `${x},${-y}`).join(" ");
+
+  // Hauteur écrite une fois par courbe entière, là où elle passe le plus près du centre.
+  const [centerX, centerY] = centroid(parcel.boundary);
+  const heights = lines
+    .filter(({ height_m }) => Number.isInteger(height_m))
+    .map(({ height_m, segments }) => {
+      const away = ([x, y]: Point) => Math.hypot(x - centerX, y - centerY);
+      const nearest = segments.reduce((best, segment) =>
+        away(segment[0]) < away(best[0]) ? segment : best,
+      );
+      return { height_m, point: nearest[0] };
+    })
+    .filter(({ point: [x, y] }) => x > minX && x < maxX && y > minY && y < maxY);
 
   const kinds = (Object.keys(KIND_LABEL) as PlantKind[]).filter((kind) =>
     plants.some((plant) => plant.kind === kind),
@@ -105,6 +122,22 @@ export function PlanView({
         </clipPath>
         <g clipPath={`url(#${clipId})`}>
           <polygon className="boundary" points={path(parcel.boundary)} />
+          {showContours && terrain && (
+            <g className="contours">
+              {lines.map(({ height_m, segments }) => (
+                <path
+                  key={height_m}
+                  className={Number.isInteger(height_m) ? "main" : undefined}
+                  d={segments.map(([a, b]) => `M${a[0]} ${-a[1]}L${b[0]} ${-b[1]}`).join("")}
+                />
+              ))}
+              {heights.map(({ height_m, point: [x, y] }) => (
+                <text key={height_m} x={x} y={-y + unit} fontSize={unit * 2.4} textAnchor="middle">
+                  {height_m}
+                </text>
+              ))}
+            </g>
+          )}
           {parcel.zones.map((zone) => (
             <polygon key={zone.id} className={`zone ${zone.type}`} points={path(zone.polygon)}>
               <title>{ZONE_LABELS[zone.type]}</title>
@@ -210,6 +243,17 @@ export function PlanView({
         Surface : {formatNumber(area(parcel.boundary))} m². Grille en mètres, un carreau ={" "}
         {label(step)} m. La flèche indique le nord.
       </figcaption>
+      {terrain && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={showContours}
+            onChange={(event) => setShowContours(event.target.checked)}
+          />
+          Courbes de niveau tous les {label(contourStep(terrain))} m, depuis le point le plus bas
+          (relief indicatif)
+        </label>
+      )}
       <ul className="legend">
         {kinds.map((kind) => (
           <li key={kind} className={kind}>

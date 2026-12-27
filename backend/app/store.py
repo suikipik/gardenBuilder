@@ -1,7 +1,7 @@
 """Persistance locale : SQLite pour les données, système de fichiers pour les photos."""
 
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,6 +19,7 @@ from app.models import (
     Plan,
     PlanInput,
     Plant,
+    Point,
     Project,
     ProjectListItem,
     Render,
@@ -28,6 +29,7 @@ from app.models import (
     ScenarioInput,
     Simulation,
     SimulationParameters,
+    Terrain,
 )
 from app.simulation import simulate
 
@@ -52,19 +54,35 @@ class Snapshot:
     renders: tuple[Render, ...]
 
 
+def _same_pixel(position_m: Point, old: Calibration, new: Calibration) -> Point:
+    """Position, avec la nouvelle échelle, du pixel de la photo où se trouvait un point."""
+    old_scale, new_scale = old.meters_per_pixel, new.meters_per_pixel
+    x_px = old.origin_px[0] + position_m[0] / old_scale
+    y_px = old.origin_px[1] - position_m[1] / old_scale
+    return (
+        round((x_px - new.origin_px[0]) * new_scale, 4),
+        round((new.origin_px[1] - y_px) * new_scale, 4),
+    )
+
+
 def _recalibrate(plants: Iterable[Plant], old: Calibration, new: Calibration) -> None:
     """Garde chaque plante sur le même pixel de la photo quand l'échelle est corrigée.
 
     Les hauteurs et couronnes, saisies directement en mètres, ne changent pas.
     """
-    old_scale, new_scale = old.meters_per_pixel, new.meters_per_pixel
     for plant in plants:
-        x_px = old.origin_px[0] + plant.position_m[0] / old_scale
-        y_px = old.origin_px[1] - plant.position_m[1] / old_scale
-        plant.position_m = (
-            round((x_px - new.origin_px[0]) * new_scale, 4),
-            round((new.origin_px[1] - y_px) * new_scale, 4),
-        )
+        plant.position_m = _same_pixel(plant.position_m, old, new)
+
+
+def _recalibrate_terrain(terrain: Terrain, old: Calibration, new: Calibration) -> Terrain:
+    """Le relief suit la photo, comme les plantes. Ses hauteurs ne changent pas."""
+    ratio = new.meters_per_pixel / old.meters_per_pixel
+    return terrain.model_copy(
+        update={
+            "origin_m": _same_pixel(terrain.origin_m, old, new),
+            "spacing_m": terrain.spacing_m * ratio,
+        }
+    )
 
 
 def _simulate(
@@ -302,15 +320,37 @@ class Store:
             if project.photo is None:
                 raise ConflictError("Importez une photo avant d'enregistrer le plan.")
             # Une seule parcelle par projet dans le POC : son identifiant en découle.
-            parcel = Parcel(parcel_id=f"parcel-{project.id}", **plan.parcel.model_dump())
+            parcel = Parcel(
+                parcel_id=f"parcel-{project.id}",
+                terrain=project.plan.parcel.terrain if project.plan else None,
+                **plan.parcel.model_dump(),
+            )
             if project.plan and project.plan.calibration != plan.calibration:
                 old, new = project.plan.calibration, plan.calibration
                 _recalibrate(project.inventory.plants, old, new)
+                if parcel.terrain:
+                    parcel.terrain = _recalibrate_terrain(parcel.terrain, old, new)
                 # Les simulations déjà calculées, elles, ne changent pas.
                 for scenario in self._load_scenarios(db, project_id):
                     _recalibrate([scenario.candidate], old, new)
                     self._save_scenario(db, scenario)
             project.plan = Plan(calibration=plan.calibration, parcel=parcel)
+            self._touch(project)
+            self._save(db, project)
+        return project
+
+    def set_terrain(self, project_id: str, build: Callable[[Parcel], Terrain] | None) -> Project:
+        """Importe le relief calculé par `build` pour la parcelle, ou l'efface."""
+        # Le calcul, long, se fait hors transaction.
+        plan = self.get(project_id).plan
+        if plan is None:
+            raise ConflictError("Enregistrez le plan avant d'importer le relief.")
+        terrain = build(plan.parcel) if build else None
+        with self._transaction() as db:
+            project = self._load(db, project_id)
+            if project.plan != plan:
+                raise ConflictError("Le plan a changé pendant l'import : recommencez.")
+            project.plan.parcel.terrain = terrain
             self._touch(project)
             self._save(db, project)
         return project

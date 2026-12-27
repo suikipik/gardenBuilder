@@ -9,7 +9,7 @@ import {
 } from "./api";
 import { describeAlert, formatNumber, horizonLabel, SUNS } from "./labels";
 import { crownBounds, PlanView } from "./PlanView";
-import { HorizonPicker, SunSelect } from "./simulationControls";
+import { FlatShadowHint, HorizonPicker, SunSelect } from "./simulationControls";
 import { formatMetric, METRICS, plantNamer, plantsAt, sunIndex, usesSun } from "./simulationData";
 
 /** Lecture seule : montre l'état calculé par l'API, avec les entrées utilisées à ce moment-là. */
@@ -123,6 +123,7 @@ function Results({
 
   return (
     <>
+      <FlatShadowHint parcel={parcel} />
       <HorizonPicker states={states} value={state.horizon_years} onChange={onHorizon} />
       <div className="settings">
         <PlanView

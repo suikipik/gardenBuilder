@@ -1,15 +1,17 @@
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Json
 
 from app.catalog import CATALOG, Species
 from app.models import (
+    ControlPoint,
     Inventory,
+    Name,
     Overview,
     PlanInput,
     Project,
@@ -25,9 +27,16 @@ from app.models import (
 from app.overview import build_overview
 from app.photos import MAX_PHOTO_BYTES, InvalidPhotoError, inspect_photo
 from app.store import ConflictError, NotFoundError, Store
+from app.terrain import (
+    DEFAULT_SOURCE,
+    MAX_TERRAIN_BYTES,
+    MAX_TERRAIN_FILES,
+    TerrainError,
+    build_terrain,
+)
 from app.worker import RenderWorker
 
-API_VERSION = "0.7.0"
+API_VERSION = "0.8.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -58,6 +67,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app.add_exception_handler(NotFoundError, error_handler(404))
     app.add_exception_handler(ConflictError, error_handler(409))
     app.add_exception_handler(InvalidPhotoError, error_handler(422))
+    app.add_exception_handler(TerrainError, error_handler(422))
 
     @app.get("/api/health")
     def health() -> Health:
@@ -90,6 +100,26 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     @app.put("/api/projects/{project_id}/plan")
     def put_plan(project_id: str, plan: PlanInput) -> Project:
         return store.set_plan(project_id, plan)
+
+    @app.put("/api/projects/{project_id}/terrain")
+    def put_terrain(
+        project_id: str,
+        files: list[UploadFile],
+        # Liste JSON de `ControlPoint`, dans un champ de formulaire à côté des fichiers.
+        control_points: Annotated[Json[list[ControlPoint]], Form()],
+        source: Annotated[Name, Form()] = DEFAULT_SOURCE,
+    ) -> Project:
+        if len(files) > MAX_TERRAIN_FILES:
+            raise TerrainError(f"Importez au plus {MAX_TERRAIN_FILES} fichiers à la fois.")
+        contents = [file.file.read(MAX_TERRAIN_BYTES + 1) for file in files]
+        return store.set_terrain(
+            project_id,
+            lambda parcel: build_terrain(contents, control_points, parcel.boundary, source),
+        )
+
+    @app.delete("/api/projects/{project_id}/terrain")
+    def delete_terrain(project_id: str) -> Project:
+        return store.set_terrain(project_id, None)
 
     @app.put("/api/projects/{project_id}/inventory")
     def put_inventory(project_id: str, inventory: Inventory) -> Project:

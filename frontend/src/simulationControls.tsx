@@ -1,4 +1,4 @@
-import type { HorizonState } from "./api";
+import type { HorizonState, Parcel } from "./api";
 import { horizonLabel, SUNS } from "./labels";
 
 interface SunSelectProps {
@@ -47,5 +47,16 @@ export function HorizonPicker({ states, value, onChange }: HorizonPickerProps) {
         </button>
       ))}
     </div>
+  );
+}
+
+/** Limite du calcul, à dire dès que le jardin a un relief. */
+export function FlatShadowHint({ parcel }: { parcel: Parcel }) {
+  if (!parcel.terrain) return null;
+  return (
+    <p className="hint">
+      Les ombres sont calculées sur un sol plat : sur une pente, leur longueur réelle peut être très
+      différente.
+    </p>
   );
 }

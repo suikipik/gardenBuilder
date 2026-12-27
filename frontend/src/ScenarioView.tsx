@@ -14,7 +14,7 @@ import { within } from "./InventoryEditor";
 import { describeAlert, horizonLabel, SUNS } from "./labels";
 import { PhotoCanvas } from "./PhotoCanvas";
 import { crownBounds, PlanView } from "./PlanView";
-import { HorizonPicker, SunSelect } from "./simulationControls";
+import { FlatShadowHint, HorizonPicker, SunSelect } from "./simulationControls";
 import {
   formatDifference,
   formatMetric,
@@ -405,6 +405,7 @@ function Comparison({ scenario, catalog, horizon, onHorizon }: ComparisonProps) 
   return (
     <>
       <h3>Comparaison : {scenario.name}</h3>
+      <FlatShadowHint parcel={reference.parcel} />
       <HorizonPicker
         states={reference.states}
         value={referenceState.horizon_years}

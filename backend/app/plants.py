@@ -21,3 +21,6 @@ DETAILED: dict[str, Callable[[str, float, float], list[Mesh]]] = {
     "pteridium-aquilinum-01": build_bracken,
     "rubus-fruticosus-01": build_bramble,
 }
+
+# Modèles au tronc vertical, même sur une pente. Les autres plantes épousent le sol.
+TREES = frozenset({"betula-pendula-01", "tree-proxy-01", "conifer-proxy-01"})

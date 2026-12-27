@@ -14,15 +14,28 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - `photo` : dimensions en pixels, orientation EXIF appliquée. Elle est verrouillée dès qu'un plan existe.
 - `plan.parcel` : contour, zones et ruisseaux en mètres. Un polygone croisé ou de surface nulle est refusé.
   - `zones` : `terrace`, `bed`, `lawn`, `pond`, `meadow`, `scrub`, `path`, `woodland`. Une zone peut dépasser de la parcelle ou se trouver à côté : les abords comptent, par exemple pour l'ombre.
-  - `watercourses` : une ligne (`path`) et une largeur (`width_m`).
+  - `watercourses` : une ligne (`path`), de l'amont vers l'aval, et une largeur (`width_m`).
+  - `water_drop_m`, facultatif, sur une mare ou un ruisseau : hauteur entre le sol voisin et la surface de l'eau. Sans valeur, la 3D prend 0,5 m pour une mare et 0,3 m pour un ruisseau. Sans effet si le jardin n'a pas de relief.
 - `plan.calibration` : deux pixels, leur distance réelle et le pixel d'origine. C'est le seul lien entre la photo et les mètres ; les tracés ne sont pas stockés en pixels.
+
+### Relief
+
+`plan.parcel.terrain` est facultatif : sans lui, le jardin est plat et rien ne change. `PUT …/terrain` l'importe ou le remplace, `DELETE …/terrain` l'efface ; les deux augmentent `revision`. Enregistrer le plan le conserve.
+
+- `heights_m` : lignes de hauteurs, de bas en haut du plan, relatives au point le plus bas. `origin_m` est le premier nœud, `spacing_m` le pas (2 m, plus pour un très grand terrain). La grille dépasse le contour de 20 m.
+- `source`, `imported_on` et `fit_error_m`, l'écart quadratique moyen du calage.
+- **Entrées** (formulaire) : `files`, des dalles ASC en Lambert-93, et `control_points`, au moins deux lieux donnés par leur latitude, leur longitude et leur position sur le plan. Le calage est une rotation et une translation ; l'échelle du plan est conservée.
+- Ni les points GPS, ni les altitudes réelles, ni les noms de fichiers ne sont enregistrés, et rien n'est envoyé à un service externe.
+- Les altitudes sont lissées sur 5 m environ. Un relief qui ne couvre pas la parcelle et ses abords est refusé.
+- Quand la calibration change, l'API déplace le relief avec la photo, comme les plantes. Ses hauteurs ne changent pas.
+- Le relief est copié avec la parcelle dans chaque simulation et chaque RenderSpec.
 
 ## Inventaire (`schema_version` 1.0)
 
 - `plants` : espèce du catalogue, nom, position, hauteur, diamètre de couronne, confiance dans l'espèce (0 à 1) et source (`manual`).
 - Le catalogue (`GET /api/species`) distingue `tree`, `shrub` et `groundcover`. Une zone végétalisée est représentée par un disque. Les dimensions proposées sont des valeurs de départ indicatives.
 - L'inventaire exige un plan enregistré et se sauvegarde séparément.
-- Quand la calibration change, l'API recalcule la position des plantes pour qu'elles restent sur le même pixel de la photo. Les hauteurs et couronnes, saisies en mètres, ne changent pas. C'est la seule conversion de pixels faite hors de l'interface.
+- Quand la calibration change, l'API recalcule la position des plantes pour qu'elles restent sur le même pixel de la photo. Les hauteurs et couronnes, saisies en mètres, ne changent pas. C'est, avec celle du relief, la seule conversion de pixels faite hors de l'interface.
 
 ## Simulation (`schema_version` 1.0)
 
@@ -61,6 +74,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - **Worker** : un fil dans le processus de l'API, qui lit la table `renders`. Un rendu interrompu par un arrêt est repris au démarrage. Un seul processus d'API à la fois.
 - **Repère du GLB** : en mètres, `x` de la parcelle → `x`, `y` → `-z`, hauteur → `y`. Chaque plante est un nœud qui porte son `plant_id`.
 - **Modèles** : `asset_key` désigne une forme simple, d'un volume unité mis à l'échelle par le nœud, ou une plante détaillée (`betula-pendula-01`, `backend/app/plants.py`), construite à sa taille réelle, sans échelle. La forme d'une plante détaillée dépend de `plant_id` : la même plante garde sa charpente d'un horizon à l'autre. Une demande relancée garde son `asset_key`, donc son ancien modèle.
+- **Relief** (`backend/app/ground.py`) : toutes les surfaces sont découpées sur les mêmes triangles de 0,5 m, donc sans fente. Un nœud `surroundings` montre les abords ; une zone est coupée au bord du relief. La surface d'une mare est horizontale, sous le point le plus bas de sa rive ; l'eau d'un ruisseau ne remonte jamais vers l'aval. Un arbre garde son tronc vertical, les autres plantes épousent la pente.
 - À spécification et versions égales, le fichier est identique octet pour octet. Changer la génération impose d'incrémenter `GENERATOR_VERSION`, changer un modèle `ASSET_CATALOG_VERSION`.
 
 ## Synthèse (`schema_version` 1.0)
@@ -77,5 +91,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 
 - Les tailles adultes et les taux de croissance sont des ordres de grandeur, non calés sur des mesures. Sol, eau, climat, taille et concurrence sont ignorés.
 - Une zone dessinée (boisement, massif) ne pousse pas et ne fait pas d'ombre : seules les plantes de l'inventaire comptent.
+- Les ombres et leur surface sont calculées sur un sol plat, même s'il y a un relief. En 3D, elles suivent la pente.
+- Le relief vient d'un modèle au mètre lissé : il montre un vallon, pas un muret ni un talus étroit.
 - L'échelle est uniforme : la perspective n'est pas corrigée, donc une photo oblique donne des mesures fausses.
 - Les identifications sont saisies à la main ; `confidence` ne vaut que ce que vaut l'observation.
