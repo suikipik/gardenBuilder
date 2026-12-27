@@ -1,6 +1,6 @@
 """Contrats versionnés échangés entre les couches (voir docs/contrats.md)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from math import dist
 from typing import Annotated, Literal
 
@@ -43,18 +43,33 @@ def _check_unique(items: list) -> None:
         raise ValueError("Deux objets ont le même identifiant.")
 
 
+# Hauteur entre le sol voisin et la surface de l'eau, que le modèle de terrain ne montre pas. Sans
+# valeur saisie, la scène 3D prend une valeur courante. Sans effet sur un jardin sans relief.
+WaterDrop = Annotated[float, Field(ge=0, le=10)]
+DEFAULT_POND_DROP_M = 0.5
+DEFAULT_STREAM_DROP_M = 0.3
+
+
 class Zone(BaseModel):
     id: ObjectId
     type: Literal["terrace", "bed", "lawn", "pond", "meadow", "scrub", "path", "woodland"]
     polygon: PolygonM
+    water_drop_m: WaterDrop | None = None
+
+    @model_validator(mode="after")
+    def _check_water(self) -> "Zone":
+        if self.water_drop_m is not None and self.type != "pond":
+            raise ValueError("Seule une mare a une hauteur d'eau.")
+        return self
 
 
 class Watercourse(BaseModel):
-    """Ruisseau : une ligne et sa largeur, de l'amont vers l'aval ou l'inverse."""
+    """Ruisseau : une ligne, de l'amont vers l'aval, et sa largeur."""
 
     id: ObjectId
     path: Annotated[list[Point], Field(min_length=2, max_length=500)]
     width_m: Annotated[float, Field(gt=0, le=100)]
+    water_drop_m: WaterDrop | None = None
 
     @model_validator(mode="after")
     def _check_length(self) -> "Watercourse":
@@ -78,8 +93,45 @@ class ParcelInput(BaseModel):
         return self
 
 
+MAX_TERRAIN_NODES = 40_000
+
+
+class Terrain(BaseModel):
+    """Relief de la parcelle et de ses abords, sans coordonnée géographique."""
+
+    # Premier nœud de la grille, au coin inférieur gauche.
+    origin_m: Point
+    spacing_m: Annotated[FiniteFloat, Field(gt=0)]
+    # Lignes de bas en haut du plan, hauteurs relatives au point le plus bas.
+    heights_m: Annotated[
+        list[Annotated[list[FiniteFloat], Field(min_length=2)]], Field(min_length=2)
+    ]
+    source: Name
+    imported_on: date
+    # Écart quadratique moyen entre les repères GPS et leur position sur le plan.
+    fit_error_m: Annotated[FiniteFloat, Field(ge=0)]
+
+    @model_validator(mode="after")
+    def _check_grid(self) -> "Terrain":
+        if len({len(row) for row in self.heights_m}) != 1:
+            raise ValueError("Les lignes du relief n'ont pas la même longueur.")
+        if len(self.heights_m) * len(self.heights_m[0]) > MAX_TERRAIN_NODES:
+            raise ValueError("Le relief contient trop de points.")
+        return self
+
+
+class ControlPoint(BaseModel):
+    """Même lieu vu par le GPS et sur le plan. Sert au calage, jamais enregistré."""
+
+    latitude_deg: Annotated[FiniteFloat, Field(ge=41, le=52)]
+    longitude_deg: Annotated[FiniteFloat, Field(ge=-6, le=11)]
+    position_m: Point
+
+
 class Parcel(ParcelInput):
     parcel_id: str
+    # Importé à part : enregistrer le plan ne l'efface pas. Sans relief, le jardin est plat.
+    terrain: Terrain | None = None
 
 
 class Calibration(BaseModel):

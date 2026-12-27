@@ -13,6 +13,7 @@ import {
   OneFactor,
   PCFShadowMap,
   PerspectiveCamera,
+  Raycaster,
   Scene,
   Sphere,
   Texture,
@@ -24,6 +25,9 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { type Render, sceneUrl } from "./api";
 import { sunDirection } from "./geometry";
+
+/** Hauteur minimale de la caméra au-dessus d'un relief. */
+const EYE_M = 1.5;
 
 type View = "oblique" | "top" | { plantId: string };
 type PlantName = { id: string; name: string };
@@ -117,8 +121,22 @@ export default function SceneViewer({ render }: { render: Render }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     element.append(renderer.domElement);
 
+    const ground: Object3D[] = [];
+    const down = new Raycaster();
+    /** Sur un relief, la caméra pourrait passer sous une colline. */
+    function stayAboveGround() {
+      if (!render.spec.parcel.terrain) return;
+      down.set(camera.position.clone().setY(1000), new Vector3(0, -1, 0));
+      const [hit] = down.intersectObjects(ground);
+      if (!hit || camera.position.y >= hit.point.y + EYE_M) return;
+      camera.position.y = hit.point.y + EYE_M;
+      camera.lookAt(controls.target);
+    }
     // Rien ne bouge seul : on ne redessine que si la caméra, la taille ou la scène change.
-    const draw = () => renderer.render(scene, camera);
+    const draw = () => {
+      stayAboveGround();
+      renderer.render(scene, camera);
+    };
     controls.addEventListener("change", draw);
     const observer = new ResizeObserver(() => {
       const { clientWidth, clientHeight } = element;
@@ -151,8 +169,10 @@ export default function SceneViewer({ render }: { render: Render }) {
         }
         if (object instanceof Mesh) {
           object.receiveShadow = true;
-          // Le sol est plat : seules les plantes portent une ombre.
-          object.castShadow = !(object.userData.kind ?? object.parent?.userData.kind);
+          const isGround = Boolean(object.userData.kind ?? object.parent?.userData.kind);
+          if (isGround) ground.push(object);
+          // Un sol plat ne porte pas d'ombre ; un relief, si.
+          object.castShadow = !isGround || Boolean(render.spec.parcel.terrain);
           for (const material of [object.material].flat() as Material[]) {
             prepareMaterial(material, anisotropy);
           }

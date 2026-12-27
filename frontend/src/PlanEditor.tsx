@@ -12,9 +12,11 @@ import {
 } from "./geometry";
 import { Drawing, type Shape } from "./Drawing";
 import { formatNumber, letter, ZONE_LABELS, ZONE_TYPES } from "./labels";
-import { PhotoCanvas } from "./PhotoCanvas";
+import { type Handle, PhotoCanvas } from "./PhotoCanvas";
 import { PlanView } from "./PlanView";
 import { SaveBar } from "./SaveBar";
+import { type Marks, TerrainPanel } from "./TerrainPanel";
+import { parseGps } from "./terrain";
 import { useSave } from "./useSave";
 
 /** Brouillon en pixels de la photo ; converti en mètres pour l'aperçu et l'enregistrement. */
@@ -23,8 +25,9 @@ interface Draft {
   scale: Point[];
   distance: string;
   north: string;
-  zones: { id: string; type: ZoneType; points: Point[] }[];
-  streams: { id: string; width: string; points: Point[] }[];
+  /** `drop` : hauteur entre le sol et l'eau, vide pour la valeur courante. */
+  zones: { id: string; type: ZoneType; drop: string; points: Point[] }[];
+  streams: { id: string; width: string; drop: string; points: Point[] }[];
 }
 
 function toDraft(plan: Project["plan"]): Draft {
@@ -38,14 +41,22 @@ function toDraft(plan: Project["plan"]): Draft {
     scale: [calibration.point_a_px, calibration.point_b_px],
     distance: String(calibration.distance_m),
     north: String(parcel.north_angle_deg),
-    zones: parcel.zones.map(({ id, type, polygon }) => ({ id, type, points: pixels(polygon) })),
-    streams: parcel.watercourses.map(({ id, path, width_m }) => ({
+    zones: parcel.zones.map(({ id, type, polygon, water_drop_m }) => ({
+      id,
+      type,
+      drop: String(water_drop_m ?? ""),
+      points: pixels(polygon),
+    })),
+    streams: parcel.watercourses.map(({ id, path, width_m, water_drop_m }) => ({
       id,
       width: String(width_m),
+      drop: String(water_drop_m ?? ""),
       points: pixels(path),
     })),
   };
 }
+
+const dropMeters = (drop: string) => (drop.trim() === "" ? null : Number(drop));
 
 /** Renvoie le plan métrique, ou la prochaine action à faire si le brouillon est incomplet. */
 function toPlan(draft: Draft, savedOrigin?: Point): PlanInput | string {
@@ -68,6 +79,10 @@ function toPlan(draft: Draft, savedOrigin?: Point): PlanInput | string {
   if (draft.streams.some((stream) => !(Number(stream.width) > 0))) {
     return "Indiquez la largeur de chaque ruisseau.";
   }
+  const drops = [...draft.zones.filter(({ type }) => type === "pond"), ...draft.streams];
+  if (drops.some(({ drop }) => !(Number(drop) >= 0 && Number(drop) <= 10))) {
+    return "Indiquez une hauteur entre 0 et 10 m entre le sol et l'eau.";
+  }
   const calibration: Calibration = {
     point_a_px: a,
     point_b_px: b,
@@ -84,11 +99,17 @@ function toPlan(draft: Draft, savedOrigin?: Point): PlanInput | string {
       units: "m",
       north_angle_deg: north,
       boundary: meters(draft.boundary),
-      zones: draft.zones.map(({ id, type, points }) => ({ id, type, polygon: meters(points) })),
-      watercourses: draft.streams.map(({ id, width, points }) => ({
+      zones: draft.zones.map(({ id, type, drop, points }) => ({
+        id,
+        type,
+        polygon: meters(points),
+        water_drop_m: type === "pond" ? dropMeters(drop) : null,
+      })),
+      watercourses: draft.streams.map(({ id, width, drop, points }) => ({
         id,
         path: meters(points),
         width_m: Number(width),
+        water_drop_m: dropMeters(drop),
       })),
     },
   };
@@ -118,15 +139,60 @@ export function PlanEditor({ project, onSaved }: Props) {
   const [tool, setTool] = useState("boundary");
   /** Points de l'outil de mesure : une aide à la lecture, jamais enregistrée. */
   const [measure, setMeasure] = useState<Point[]>([]);
+  /** Calage du relief : points GPS collés et leur place sur la photo, jamais enregistrés. */
+  const [gps, setGps] = useState("");
+  const [marks, setMarks] = useState<Marks>({});
+  const [activeMark, setActiveMark] = useState(0);
   const saveState = useSave(onSaved);
 
   const photo = project.photo!;
   const plan = toPlan(draft, project.plan?.calibration.origin_px);
   const ready = typeof plan !== "string";
+  const terrain = project.plan?.parcel.terrain;
+  // Le relief suit l'échelle enregistrée : pendant qu'on la corrige, il serait mal placé.
+  const aligned =
+    ready && JSON.stringify(plan.calibration) === JSON.stringify(project.plan?.calibration);
+  const gpsPoints = parseGps(gps);
+  const gpsCount = Array.isArray(gpsPoints) ? gpsPoints.length : 0;
+
+  function changeGps(text: string) {
+    setGps(text);
+    // Les lignes ont pu être décalées : chaque emplacement est à confirmer.
+    setMarks({});
+    setActiveMark(0);
+  }
+
+  function placeMark(point: Point) {
+    if (activeMark >= gpsCount) return;
+    const next = { ...marks, [activeMark]: point };
+    setMarks(next);
+    const missing = Array.from({ length: gpsCount }, (_, i) => i).find((i) => !next[i]);
+    setActiveMark(missing ?? activeMark);
+  }
+
+  function clearMarks(all: boolean) {
+    const rest = Object.entries(marks);
+    setMarks(all ? {} : Object.fromEntries(rest.slice(0, -1)));
+    setActiveMark(all ? 0 : Math.max(0, rest.length - 1));
+  }
 
   function edit(change: (draft: Draft) => Draft) {
     setDraft(change);
     saveState.markDirty();
+  }
+
+  function reverseStream() {
+    editPoints((points) => points.toReversed());
+  }
+
+  function editDrop(drop: string) {
+    const change = <T extends { id: string; drop: string }>(items: T[]) =>
+      items.map((item) => (item.id === tool ? { ...item, drop } : item));
+    edit((current) => ({
+      ...current,
+      zones: change(current.zones),
+      streams: change(current.streams),
+    }));
   }
 
   function editPoints(change: (points: Point[]) => Point[]) {
@@ -155,7 +221,7 @@ export function PlanEditor({ project, onSaved }: Props) {
 
   function addZone(type: ZoneType) {
     const id = `zone-${crypto.randomUUID()}`;
-    edit((current) => ({ ...current, zones: [...current.zones, { id, type, points: [] }] }));
+    edit((current) => ({ ...current, zones: [...current.zones, { id, type, drop: "", points: [] }] }));
     setTool(id);
   }
 
@@ -163,7 +229,7 @@ export function PlanEditor({ project, onSaved }: Props) {
     const id = `stream-${crypto.randomUUID()}`;
     edit((current) => ({
       ...current,
-      streams: [...current.streams, { id, width: "1", points: [] }],
+      streams: [...current.streams, { id, width: "1", drop: "", points: [] }],
     }));
     setTool(id);
   }
@@ -211,6 +277,26 @@ export function PlanEditor({ project, onSaved }: Props) {
     { id: "measure", className: "measure", points: measure, closed: false },
   ];
 
+  const linePoints = shapes.find((shape) => shape.id === tool)?.points ?? [];
+  const handles: Handle[] =
+    tool === "terrain"
+      ? Object.entries(marks).map(([id, point]) => ({
+          id,
+          point,
+          label: String(Number(id) + 1),
+          selected: Number(id) === activeMark,
+        }))
+      : linePoints.map((point, index) => ({
+          id: String(index),
+          point,
+          // Le sens du courant se lit sur la photo.
+          label:
+            activeStream && linePoints.length > 1
+              ? { 0: "Amont", [linePoints.length - 1]: "Aval" }[index]
+              : undefined,
+        }));
+  const activeWater = activeStream ?? (activeZone?.type === "pond" ? activeZone : undefined);
+
   const toolButton = (id: string, label: string) => (
     <button type="button" aria-pressed={tool === id} onClick={() => setTool(id)}>
       {label}
@@ -232,6 +318,7 @@ export function PlanEditor({ project, onSaved }: Props) {
             {toolButton("boundary", "Contour")}
             {toolButton("scale", "Échelle")}
             {toolButton("measure", "Mesurer")}
+            {gpsCount > 0 && toolButton("terrain", "Points GPS")}
             {objects.map(({ id, letter, name }) => (
               <span key={id} className="tool">
                 {toolButton(id, `${letter}. ${name}`)}
@@ -298,19 +385,45 @@ export function PlanEditor({ project, onSaved }: Props) {
               />
             </label>
           )}
+          {activeWater && (
+            <label>
+              Du sol à la surface de l'eau (m)
+              <input
+                type="number"
+                min="0"
+                max="10"
+                step="any"
+                placeholder={activeStream ? "0,3" : "0,5"}
+                value={activeWater.drop}
+                onChange={(event) => editDrop(event.target.value)}
+              />
+              <small>Utilisé en 3D quand le jardin a un relief.</small>
+            </label>
+          )}
+          {activeStream && (
+            <div className="toolbar">
+              <button type="button" onClick={reverseStream}>
+                Inverser le sens du courant
+              </button>
+              <small>Le ruisseau coule du premier au dernier point.</small>
+            </div>
+          )}
           <PhotoCanvas
             photo={photo}
             src={photoUrl(project.id, photo)}
-            handles={(shapes.find((shape) => shape.id === tool)?.points ?? []).map(
-              (point, index) => ({ id: String(index), point }),
-            )}
+            handles={handles}
             labels={objects.flatMap(({ id, letter, anchor }) =>
               anchor ? [{ id, point: anchor, text: letter }] : [],
             )}
-            onAdd={(point) => editPoints((points) => [...points, point])}
-            onMove={(id, point) =>
-              editPoints((points) => points.map((old, i) => (String(i) === id ? point : old)))
+            onAdd={(point) =>
+              tool === "terrain" ? placeMark(point) : editPoints((points) => [...points, point])
             }
+            onMove={(id, point) =>
+              tool === "terrain"
+                ? setMarks((current) => ({ ...current, [id]: point }))
+                : editPoints((points) => points.map((old, i) => (String(i) === id ? point : old)))
+            }
+            onSelect={(id) => tool === "terrain" && setActiveMark(Number(id))}
           >
             <Drawing shapes={shapes} />
           </PhotoCanvas>
@@ -318,10 +431,18 @@ export function PlanEditor({ project, onSaved }: Props) {
             <output className="measure-result">{describeMeasure(measure, draft)}</output>
           )}
           <div className="toolbar">
-            <button type="button" onClick={() => editPoints((points) => points.slice(0, -1))}>
+            <button
+              type="button"
+              onClick={() =>
+                tool === "terrain" ? clearMarks(false) : editPoints((points) => points.slice(0, -1))
+              }
+            >
               Retirer le dernier point
             </button>
-            <button type="button" onClick={() => editPoints(() => [])}>
+            <button
+              type="button"
+              onClick={() => (tool === "terrain" ? clearMarks(true) : editPoints(() => []))}
+            >
               Effacer le tracé
             </button>
           </div>
@@ -358,9 +479,28 @@ export function PlanEditor({ project, onSaved }: Props) {
                 <small>0 = haut de la photo, 90 = droite</small>
               </label>
             </div>
+            {project.plan && (
+              <TerrainPanel
+                project={project}
+                planDirty={saveState.dirty}
+                gps={gps}
+                onGps={changeGps}
+                marks={marks}
+                active={tool === "terrain" ? activeMark : undefined}
+                onActivate={(index) => {
+                  setTool("terrain");
+                  setActiveMark(index);
+                }}
+                onSaved={onSaved}
+              />
+            )}
           </div>
           <div>
-            {ready ? <PlanView parcel={plan.parcel} /> : <p className="next-step">{plan}</p>}
+            {ready ? (
+              <PlanView parcel={{ ...plan.parcel, terrain: aligned ? terrain : null }} />
+            ) : (
+              <p className="next-step">{plan}</p>
+            )}
             <SaveBar
               label="Enregistrer le plan"
               savedLabel="Plan enregistré"

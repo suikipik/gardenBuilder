@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app import photos
 from app.main import create_app
+from app.models import PlanInput
 from tests.helpers import PLAN, image_bytes, upload
 
 
@@ -93,7 +94,8 @@ def test_plan_survives_restart(client: TestClient, photo_project_id: str, tmp_pa
     assert reopened.get(f"/api/projects/{photo_project_id}/photo").content == image_bytes()
     assert saved["revision"] == 3
     assert saved["plan"]["parcel"].pop("parcel_id") == f"parcel-{photo_project_id}"
-    assert saved["plan"] == PLAN
+    assert saved["plan"]["parcel"].pop("terrain") is None
+    assert saved["plan"] == PlanInput.model_validate(PLAN).model_dump(mode="json")
 
 
 @pytest.mark.parametrize(

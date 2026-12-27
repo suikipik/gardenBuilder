@@ -32,6 +32,7 @@ a {
 
 button,
 input,
+textarea,
 select {
   font: inherit;
   padding: 0.35rem 0.7rem;
@@ -312,6 +313,35 @@ svg circle {
 
 .plan {
   margin: 0;
+}
+
+.contours path {
+  fill: none;
+  stroke: light-dark(#8a5a2b, #d0a070);
+  stroke-width: 0.7;
+  vector-effect: non-scaling-stroke;
+}
+
+.contours .main {
+  stroke-width: 1.5;
+}
+
+.contours text {
+  fill: light-dark(#6b431c, #e8c49c);
+  stroke: light-dark(#fff, #1c1c1c);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+}
+
+.terrain label {
+  margin-block: 0.75rem;
 }
 
 .plan svg {

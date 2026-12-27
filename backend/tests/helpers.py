@@ -32,3 +32,31 @@ def image_bytes(image_format: str = "PNG", orientation: int | None = None) -> by
 
 def upload(client: TestClient, project_id: str, content: bytes):
     return client.put(f"/api/projects/{project_id}/photo", files={"file": ("photo", content)})
+
+
+def asc_file(
+    height,
+    west: int = 699_950,
+    south: int = 6_599_950,
+    size: int = 100,
+    cell_m: float = 1,
+    corner: str = "corner",
+) -> bytes:
+    """Dalle fictive ; `height` donne l'altitude d'un point en Lambert-93."""
+    offset = cell_m / 2 if corner == "corner" else 0
+    header = [
+        f"ncols {size}",
+        f"nrows {size}",
+        f"xll{corner} {west}",
+        f"yll{corner} {south}",
+        f"cellsize {cell_m}",
+        "NODATA_value -99999.00",
+    ]
+    rows = [
+        " ".join(
+            f"{height(west + offset + i * cell_m, south + offset + j * cell_m):.3f}"
+            for i in range(size)
+        )
+        for j in reversed(range(size))
+    ]
+    return "\n".join([*header, *rows, ""]).encode()
