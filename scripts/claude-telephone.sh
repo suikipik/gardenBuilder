@@ -11,7 +11,8 @@ if [ "${1:-}" = "--off" ]; then remove_service claude; echo "Accès à Claude Co
 for tool in claude uv node; do
   command -v $tool >/dev/null || { echo "Il manque $tool."; exit 1; }
 done
-SERVICE_PATH="$(dirname "$(command -v claude)"):$(dirname "$(command -v uv)"):$(dirname "$(command -v node)"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+# Vrai dossier de Node : celui de fnm est temporaire et disparaît au redémarrage.
+SERVICE_PATH="$(dirname "$(command -v claude)"):$(dirname "$(command -v uv)"):$(dirname "$(readlink -f "$(command -v node)")"):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 start_service claude "$ROOT" "" "$(command -v claude)" remote-control --name "Garden Builder"
 sleep 8
 if ! launchctl print "gui/$UID/$PREFIX.claude" | grep -q 'state = running'; then
