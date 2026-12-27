@@ -40,6 +40,9 @@ test("une photo devient un plan métrique, retrouvé après rechargement", async
   const caption = await page.locator("figcaption").filter({ visible: true }).textContent();
   await page.goto("/");
   await page.getByRole("link", { name: "Jardin de démonstration" }).click();
+  // Un jardin qui a un plan s'ouvre sur sa synthèse.
+  await expect(page.getByRole("heading", { name: "Synthèse" })).toBeVisible();
+  await page.getByRole("link", { name: "1. Plan" }).click();
   await page.reload();
   await expect(page.getByRole("img", { name: "Plan 2D de la parcelle" })).toBeVisible();
   await expect(page.locator("figcaption").filter({ visible: true })).toHaveText(caption!);

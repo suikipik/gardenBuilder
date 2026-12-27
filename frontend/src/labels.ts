@@ -1,4 +1,10 @@
-import type { Alert, PlantKind, SimulationParameters, ZoneType } from "./api";
+import type {
+  Alert,
+  PlantKind,
+  RenderStatus,
+  SimulationParameters,
+  ZoneType,
+} from "./api";
 
 export const ZONE_LABELS: Record<ZoneType, string> = {
   terrace: "Terrasse",
@@ -45,6 +51,21 @@ export const SUNS: (SimulationParameters & { label: string })[] = [
 ];
 
 export const horizonLabel = (years: number) => (years === 0 ? "Aujourd'hui" : `T+${years}`);
+
+export const RENDER_STATUS_LABELS: Record<RenderStatus, string> = {
+  queued: "En attente",
+  running: "En cours",
+  completed: "Terminé",
+  failed: "En erreur",
+};
+
+export const isPending = ({ status }: { status: RenderStatus }) =>
+  status === "queued" || status === "running";
+
+export const REFERENCE = "Jardin actuel";
+
+export const renderTitle = (render: { scenario_name: string | null; horizon_years: number }) =>
+  `${render.scenario_name ?? REFERENCE}, ${horizonLabel(render.horizon_years)}`;
 
 /** Phrase expliquant une alerte. `nameOf` donne le numéro et le nom d'une plante. */
 export function describeAlert(alert: Alert, nameOf: (id: string) => string): string {

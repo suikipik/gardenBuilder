@@ -1,8 +1,8 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { createProject, listProjects, type ProjectSummary } from "./api";
+import { createProject, listProjects, type ProjectListItem } from "./api";
 
 export function HomePage() {
-  const [projects, setProjects] = useState<ProjectSummary[]>();
+  const [projects, setProjects] = useState<ProjectListItem[]>();
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -56,7 +56,9 @@ export function HomePage() {
           <ul>
             {projects.map((project) => (
               <li key={project.id}>
-                <a href={`#/projects/${project.id}`}>{project.name}</a>{" "}
+                <a href={`#/projects/${project.id}${project.has_plan ? "/overview" : ""}`}>
+                  {project.name}
+                </a>{" "}
                 <small>modifié le {new Date(project.updated_at).toLocaleString("fr-FR")}</small>
               </li>
             ))}

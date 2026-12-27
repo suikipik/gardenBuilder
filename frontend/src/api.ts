@@ -79,6 +79,10 @@ export interface ProjectSummary {
   revision: number;
 }
 
+export interface ProjectListItem extends ProjectSummary {
+  has_plan: boolean;
+}
+
 export interface Project extends ProjectSummary {
   photo: Photo | null;
   plan: { calibration: Calibration; parcel: ParcelInput & { parcel_id: string } } | null;
@@ -169,6 +173,48 @@ export interface Render {
   } | null;
 }
 
+/** Ce qui a changé depuis un calcul. */
+export type Change = "GARDEN" | "ENGINE" | "GENERATOR" | "ASSETS";
+
+/** Résultat d'une simulation, réduit à son horizon le plus lointain. */
+export interface ResultOverview {
+  simulation_id: string;
+  created_at: string;
+  input_revision: number;
+  engine_version: string;
+  changes: Change[];
+  horizon_years: number;
+  metrics: HorizonState["metrics"];
+  alert_count: number;
+}
+
+export interface RenderOverview {
+  render_id: string;
+  status: RenderStatus;
+  created_at: string;
+  scenario_id: string | null;
+  scenario_name: string | null;
+  horizon_years: number;
+  input_revision: number;
+  engine_version: string;
+  generator_version: string | null;
+  asset_catalog_version: string | null;
+  changes: Change[];
+  source_simulation_id: string;
+  source: "current" | "superseded" | "missing";
+  scene: "ok" | "missing" | "altered" | null;
+  error: { code: string; message: string } | null;
+}
+
+export interface Overview {
+  revision: number;
+  versions: { api: string; engine: string; generator: string; asset_catalog: string };
+  /** Du plus récent au plus ancien, comme les scénarios et les rendus. */
+  simulations: ResultOverview[];
+  scenarios: { scenario_id: string; name: string; variant: ResultOverview }[];
+  renders: RenderOverview[];
+}
+
 function errorMessage(detail: unknown, status: number): string {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail) && typeof detail[0]?.msg === "string") {
@@ -197,7 +243,7 @@ function json(method: string, body: unknown): RequestInit {
 }
 
 export const listProjects = (signal?: AbortSignal) =>
-  request<ProjectSummary[]>("/projects", { signal });
+  request<ProjectListItem[]>("/projects", { signal });
 
 export const getProject = (id: string, signal?: AbortSignal) =>
   request<Project>(`/projects/${encodeURIComponent(id)}`, { signal });
@@ -241,6 +287,13 @@ export const retryRender = ({ project_id, render_id }: Render) =>
 
 export const sceneUrl = ({ project_id, render_id }: Render) =>
   `/api/projects/${project_id}/renders/${render_id}/scene`;
+
+export const getOverview = (id: string, signal?: AbortSignal) =>
+  request<Overview>(`/projects/${id}/overview`, { signal });
+
+/** Refait simulation, scénarios et rendus sur le jardin actuel. */
+export const replay = (id: string) =>
+  request<Overview>(`/projects/${id}/replay`, { method: "POST" });
 
 export const listSpecies = (signal?: AbortSignal) => request<Species[]>("/species", { signal });
 

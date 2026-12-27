@@ -1,19 +1,22 @@
 import { type ChangeEvent, useEffect, useState } from "react";
 import { getProject, type Project, uploadPhoto } from "./api";
 import { InventoryEditor } from "./InventoryEditor";
+import { OverviewView } from "./OverviewView";
 import { PlanEditor } from "./PlanEditor";
 import { RenderView } from "./RenderView";
 import { ScenarioView } from "./ScenarioView";
 import { SimulationView } from "./SimulationView";
 
-export type Step = "plan" | "plants" | "simulation" | "scenarios" | "renders";
+export type Step = "plan" | "plants" | "simulation" | "scenarios" | "renders" | "overview";
 
 interface Props {
   id: string;
   step: Step;
+  /** Objet à ouvrir dans l'étape : un rendu. */
+  itemId?: string;
 }
 
-export function ProjectPage({ id, step }: Props) {
+export function ProjectPage({ id, step, itemId }: Props) {
   const [project, setProject] = useState<Project>();
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -78,6 +81,12 @@ export function ProjectPage({ id, step }: Props) {
           >
             5. 3D
           </a>
+          <a
+            href={`#/projects/${id}/overview`}
+            aria-current={step === "overview" ? "step" : undefined}
+          >
+            Synthèse
+          </a>
         </nav>
       )}
       {project && !project.plan && (
@@ -112,7 +121,10 @@ export function ProjectPage({ id, step }: Props) {
       )}
       {project?.plan && step === "simulation" && <SimulationView project={project} />}
       {project?.plan && <ScenarioView project={project} active={step === "scenarios"} />}
-      {project?.plan && step === "renders" && <RenderView project={project} />}
+      {project?.plan && step === "renders" && (
+        <RenderView key={itemId} project={project} renderId={itemId} />
+      )}
+      {project?.plan && step === "overview" && <OverviewView project={project} />}
     </>
   );
 }

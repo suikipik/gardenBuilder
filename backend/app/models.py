@@ -158,6 +158,10 @@ class ProjectSummary(BaseModel):
     revision: int
 
 
+class ProjectListItem(ProjectSummary):
+    has_plan: bool
+
+
 class Project(ProjectSummary):
     schema_version: Literal["1.0"] = "1.0"
     photo: Photo | None = None
@@ -321,3 +325,68 @@ class Render(BaseModel):
     finished_at: datetime | None
     spec: RenderSpec
     manifest: Manifest | None
+
+
+# Ce qui a changé depuis un calcul : jardin, moteur, générateur 3D ou modèles 3D.
+Change = Literal["GARDEN", "ENGINE", "GENERATOR", "ASSETS"]
+
+
+class ResultOverview(BaseModel):
+    """Résultat d'une simulation, réduit à son horizon le plus lointain."""
+
+    simulation_id: str
+    created_at: datetime
+    input_revision: int
+    engine_version: str
+    # Vide si le résultat est à jour.
+    changes: list[Change]
+    horizon_years: int
+    metrics: Metrics
+    alert_count: int
+
+
+class ScenarioOverview(BaseModel):
+    scenario_id: str
+    name: str
+    variant: ResultOverview
+
+
+class RenderOverview(BaseModel):
+    render_id: str
+    status: Literal["queued", "running", "completed", "failed"]
+    created_at: datetime
+    scenario_id: str | None
+    scenario_name: str | None
+    horizon_years: int
+    input_revision: int
+    engine_version: str
+    # Connus une fois le rendu terminé.
+    generator_version: str | None
+    asset_catalog_version: str | None
+    changes: list[Change]
+    source_simulation_id: str
+    # `superseded` : la source existe toujours, mais un calcul plus récent l'a remplacée.
+    source: Literal["current", "superseded", "missing"]
+    # Contrôle du fichier par rapport au manifest ; absent si aucune scène n'a été produite.
+    scene: Literal["ok", "missing", "altered"] | None
+    error: RenderError | None
+
+
+class Versions(BaseModel):
+    api: str
+    engine: str
+    generator: str
+    asset_catalog: str
+
+
+class Overview(BaseModel):
+    """Synthèse en lecture seule, calculée à chaque demande et jamais enregistrée."""
+
+    schema_version: Literal["1.0"] = "1.0"
+    project_id: str
+    revision: int
+    versions: Versions
+    # Du plus récent au plus ancien.
+    simulations: list[ResultOverview]
+    scenarios: list[ScenarioOverview]
+    renders: list[RenderOverview]

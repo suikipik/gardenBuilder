@@ -47,7 +47,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - Définition : `name`, `parameters` (le soleil) et `candidate`, une plante ajoutée au jardin. C'est la seule modification possible dans le POC.
 - `reference` et `variant` sont deux simulations complètes, chacune avec son `simulation_id`. Elles partagent la révision du projet, le soleil et le moteur : seule la candidate les distingue.
 - Ni l'inventaire, ni la révision, ni la dernière simulation du projet ne changent. Les simulations d'un scénario ne sont pas renvoyées par `simulations/latest`.
-- Relancer garde `scenario_id` et remplace les deux simulations, calculées sur l'état actuel du jardin.
+- Relancer garde `scenario_id` et remplace les deux simulations, calculées sur l'état actuel du jardin. Le résultat précédent est conservé (table `past_scenarios`) : un rendu garde ainsi sa source.
 - Quand la calibration change, la candidate reste sur le même pixel, comme les plantes de l'inventaire. Les résultats déjà calculés ne changent pas.
 
 ## Rendu 3D (`schema_version` 1.0)
@@ -61,6 +61,16 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - **Worker** : un fil dans le processus de l'API, qui lit la table `renders`. Un rendu interrompu par un arrêt est repris au démarrage. Un seul processus d'API à la fois.
 - **Repère du GLB** : en mètres, `x` de la parcelle → `x`, `y` → `-z`, hauteur → `y`. Chaque plante est un nœud qui porte son `plant_id`.
 - À spécification et versions égales, le fichier est identique octet pour octet. Changer la génération impose d'incrémenter `GENERATOR_VERSION`, changer un modèle `ASSET_CATALOG_VERSION`.
+
+## Synthèse (`schema_version` 1.0)
+
+`GET /api/projects/{id}/overview` : lecture seule, calculée à chaque demande, jamais enregistrée.
+
+- `changes` : ce qui a changé depuis un résultat (`GARDEN`, `ENGINE`, `GENERATOR`, `ASSETS`). Vide : le résultat correspond au jardin et aux versions installées.
+- `source` d'un rendu : `current`, `superseded` (la simulation existe, mais une plus récente l'a remplacée) ou `missing`. Une simulation de scénario remplacée avant l'API 0.7.0 n'a pas été conservée : ses rendus sont `missing`, mais restent consultables.
+- `scene` : le fichier comparé au SHA-256 du manifest (`ok`, `missing`, `altered`).
+
+`POST …/replay` refait la dernière simulation, tous les scénarios et chaque couple (futur, horizon) déjà rendu, sur le jardin actuel et avec les mêmes réglages. Si un calcul est refusé, rien n'est enregistré. Les anciens résultats sont conservés. À jardin et versions égaux, les résultats et les fichiers GLB sont identiques.
 
 ## Limites connues
 
