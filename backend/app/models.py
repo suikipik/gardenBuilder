@@ -251,3 +251,73 @@ class Scenario(ScenarioInput):
     created_at: datetime
     reference: Simulation
     variant: Simulation
+
+
+class RenderInput(BaseModel):
+    source_simulation_id: ObjectId
+    horizon_years: int
+
+
+class RenderPlant(BaseModel, frozen=True):
+    plant_id: str
+    name: str
+    asset_key: str
+    position_m: Point
+    height_m: Annotated[float, Field(gt=0)]
+    crown_diameter_m: Annotated[float, Field(gt=0)]
+
+
+class RenderSpec(BaseModel, frozen=True):
+    """Demande de rendu immuable et autonome : le worker ne relit jamais le projet."""
+
+    schema_version: Literal["1.0"] = "1.0"
+    source_simulation_id: str
+    # Renseignés si la source est la variante d'un scénario.
+    scenario_id: str | None
+    scenario_name: str | None
+    engine_version: str
+    input_revision: int
+    horizon_years: int
+    coordinate_system: Literal["parcel-local-meters"] = "parcel-local-meters"
+    sun: SimulationParameters
+    parcel: Parcel
+    plants: tuple[RenderPlant, ...]
+    output_format: Literal["glb"] = "glb"
+
+
+class RenderError(BaseModel):
+    code: Literal["UNKNOWN_ASSET", "STORAGE_FAILED", "GENERATION_FAILED"]
+    message: str
+
+
+class Artifact(BaseModel):
+    type: Literal["scene"]
+    # Relatif au dossier du rendu.
+    path: str
+    media_type: str
+    size_bytes: int
+    sha256: str
+
+
+class Manifest(BaseModel):
+    """Référence de ce qui a réellement été produit."""
+
+    schema_version: Literal["1.0"] = "1.0"
+    render_id: str
+    source_simulation_id: str
+    status: Literal["completed", "failed"]
+    artifacts: list[Artifact]
+    error: RenderError | None
+    generator_version: str
+    asset_catalog_version: str
+
+
+class Render(BaseModel):
+    render_id: str
+    project_id: str
+    status: Literal["queued", "running", "completed", "failed"]
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    spec: RenderSpec
+    manifest: Manifest | None

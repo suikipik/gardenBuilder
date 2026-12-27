@@ -50,6 +50,18 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - Relancer garde `scenario_id` et remplace les deux simulations, calculées sur l'état actuel du jardin.
 - Quand la calibration change, la candidate reste sur le même pixel, comme les plantes de l'inventaire. Les résultats déjà calculés ne changent pas.
 
+## Rendu 3D (`schema_version` 1.0)
+
+`POST /api/projects/{id}/renders` avec `source_simulation_id` et `horizon_years` enregistre une demande et répond aussitôt (202). Suivi par `GET …/renders/{render_id}`, fichier par `GET …/scene`.
+
+- `status` : `queued`, `running`, `completed` ou `failed`, avec la date de chaque étape.
+- **RenderSpec** (`spec`) : immuable et autonome. Il copie la parcelle, le soleil et les dimensions des plantes à l'horizon demandé ; le worker ne relit jamais le projet. `scenario_id` est renseigné si la source est une variante. L'identifiant du rendu est porté par la demande, pas par le RenderSpec, pour qu'une relance réutilise la même spécification.
+- **Manifest** : ce qui a réellement été produit (chemin, taille, SHA-256), l'erreur éventuelle, `generator_version` et `asset_catalog_version`. Il est en base et dans `data/renders/{render_id}/manifest.json`, à côté de `scene.glb`.
+- **Erreurs** : `UNKNOWN_ASSET`, `STORAGE_FAILED` ou `GENERATION_FAILED`. `POST …/retry` relance sous un nouvel identifiant ; l'échec reste consultable.
+- **Worker** : un fil dans le processus de l'API, qui lit la table `renders`. Un rendu interrompu par un arrêt est repris au démarrage. Un seul processus d'API à la fois.
+- **Repère du GLB** : en mètres, `x` de la parcelle → `x`, `y` → `-z`, hauteur → `y`. Chaque plante est un nœud qui porte son `plant_id`.
+- À spécification et versions égales, le fichier est identique octet pour octet. Changer la génération impose d'incrémenter `GENERATOR_VERSION`, changer un modèle `ASSET_CATALOG_VERSION`.
+
 ## Limites connues
 
 - Les tailles adultes et les taux de croissance sont des ordres de grandeur, non calés sur des mesures. Sol, eau, climat, taille et concurrence sont ignorés.

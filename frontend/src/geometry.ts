@@ -68,6 +68,21 @@ export function pathLength(points: Point[]): number {
   return points.slice(1).reduce((sum, point, i) => sum + distance(points[i]!, point), 0);
 }
 
+/**
+ * Direction du soleil dans le repère 3D (x à droite, y en haut, -z vers le haut du plan).
+ * L'azimut est horaire depuis le nord, lui-même horaire depuis le haut du plan.
+ */
+export function sunDirection(
+  azimuthDeg: number,
+  elevationDeg: number,
+  northAngleDeg: number,
+): [number, number, number] {
+  const angle = ((northAngleDeg + azimuthDeg) * Math.PI) / 180;
+  const elevation = (elevationDeg * Math.PI) / 180;
+  const flat = Math.cos(elevation);
+  return [flat * Math.sin(angle), Math.sin(elevation), -flat * Math.cos(angle)];
+}
+
 /** Pas de grille « rond » (1, 2 ou 5 × 10ⁿ) donnant au plus `maxLines` intervalles. */
 export function gridStep(extent: number, maxLines = 12): number {
   const raw = extent / maxLines;

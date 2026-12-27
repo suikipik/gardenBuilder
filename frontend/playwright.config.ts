@@ -7,11 +7,14 @@ const api = "http://127.0.0.1:8100";
 const web = "http://127.0.0.1:5174";
 const dist = "node_modules/.e2e-dist";
 
+// 3D dessinée par le processeur : même résultat ici et en CI, sans carte graphique.
+const launchOptions = { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] };
+
 export default defineConfig({
   testDir: "./e2e",
   forbidOnly: !!process.env.CI,
   use: { baseURL: web, trace: "retain-on-failure" },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], launchOptions } }],
   webServer: [
     {
       command: "uv run uvicorn --factory app.main:create_app --port 8100",
