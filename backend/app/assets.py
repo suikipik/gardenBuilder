@@ -1,6 +1,7 @@
-"""Catalogue de modèles proxy, tous décrits par des surfaces de révolution.
+"""Catalogue des modèles 3D : modèle de chaque espèce, matériaux et formes simples.
 
-Chaque modèle tient dans un volume unité : 1 m de haut, 1 m de diamètre, posé en y = 0.
+Une forme simple est une surface de révolution dans un volume unité : 1 m de haut, 1 m de
+diamètre, posée en y = 0. Les plantes détaillées sont dans `app.plants`.
 Changer une forme ou une couleur impose d'incrémenter `ASSET_CATALOG_VERSION`.
 """
 
@@ -9,10 +10,24 @@ from typing import NamedTuple
 
 from app.catalog import SPECIES
 
-ASSET_CATALOG_VERSION = "0.1.0"
+ASSET_CATALOG_VERSION = "0.3.0"
 SEGMENTS = 10
 
 Vertex = tuple[float, float, float]
+
+
+class Material(NamedTuple):
+    """Matière d'une plante détaillée. Les images sont dans `app/textures/`."""
+
+    name: str
+    # Sans image, la teinte des sommets suffit.
+    color_image: str | None = None
+    normal_image: str | None = None
+    roughness_image: str | None = None
+    roughness: float = 1
+    # Sous cette opacité, un point de l'image est découpé.
+    alpha_cutoff: float | None = None
+    double_sided: bool = False
 
 
 class Part(NamedTuple):
@@ -47,7 +62,15 @@ ASSETS: dict[str, tuple[Part, ...]] = {
     "groundcover-proxy-01": (Part("#b3a032", ((0.5, 0), (0.47, 0.7), (0.3, 1), (0, 0.9))),),
 }
 
-_BY_SPECIES = {"conifer-unknown": "conifer-proxy-01"}
+_BY_SPECIES = {
+    "betula-pendula": "betula-pendula-01",
+    "cytisus-scoparius": "cytisus-scoparius-01",
+    "juncus-effusus": "juncus-effusus-01",
+    "pteridium-aquilinum": "pteridium-aquilinum-01",
+    "rubus-fruticosus": "rubus-fruticosus-01",
+    "salix-cinerea": "salix-cinerea-01",
+    "conifer-unknown": "conifer-proxy-01",
+}
 
 
 def asset_key(species_id: str) -> str:

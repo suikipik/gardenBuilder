@@ -12,6 +12,7 @@ from app.assets import ASSETS, asset_key, revolve
 from app.catalog import CATALOG
 from app.main import create_app
 from app.models import Parcel, RenderPlant, RenderSpec, SimulationParameters
+from app.plants import DETAILED
 from app.scene import UnknownAssetError, build_scene
 from tests.test_scenarios import BIRCH, SCENARIO, save_plants
 
@@ -137,7 +138,7 @@ def test_proxies_fill_a_unit_volume(key: str) -> None:
 
 
 def test_every_species_has_a_model() -> None:
-    assert {asset_key(species.id) for species in CATALOG} == set(ASSETS)
+    assert {asset_key(species.id) for species in CATALOG} == ASSETS.keys() | DETAILED.keys()
 
 
 def test_unknown_model_is_reported() -> None:
@@ -202,7 +203,7 @@ def test_render_goes_from_queued_to_completed(
     manifest = render["manifest"]
     assert manifest["render_id"] == render["render_id"]
     assert manifest["source_simulation_id"] == simulation["simulation_id"]
-    assert (manifest["generator_version"], manifest["asset_catalog_version"]) == ("0.1.0", "0.1.0")
+    assert (manifest["generator_version"], manifest["asset_catalog_version"]) == ("0.2.0", "0.3.0")
     [artifact] = manifest["artifacts"]
     assert artifact["sha256"] == hashlib.sha256(scene.content).hexdigest()
     assert artifact["size_bytes"] == len(scene.content)
