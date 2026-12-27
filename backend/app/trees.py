@@ -26,6 +26,7 @@ from app.growth import (
     grow,
     mix,
     perpendicular,
+    scaled,
     shares,
     tubes,
     unit,
@@ -242,9 +243,7 @@ def build_tree(model: TreeModel, seed: str, height_m: float, crown_diameter_m: f
         # Un semis est la réduction d'un jeune arbre, sinon ses feuilles dépasseraient sa couronne.
         scale = height_m / MIN_HEIGHT_M
         return [
-            mesh._replace(
-                positions=[(x * scale, y * scale, z * scale) for x, y, z in mesh.positions]
-            )
+            scaled(mesh, scale, scale)
             for mesh in build_tree(model, seed, MIN_HEIGHT_M, crown_diameter_m / scale)
         ]
     size = height_m, crown_diameter_m

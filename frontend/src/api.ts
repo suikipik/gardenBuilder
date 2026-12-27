@@ -152,6 +152,14 @@ export interface Simulation {
   parcel: Parcel;
   inventory: InventoryInput;
   states: HorizonState[];
+  /** Une valeur par an ; absent des calculs antérieurs au moteur 0.2.0. */
+  growth?: PlantGrowth[] | null;
+}
+
+export interface PlantGrowth {
+  plant_id: string;
+  height_m: number[];
+  crown_diameter_m: number[];
 }
 
 export interface ScenarioInput {
@@ -184,6 +192,8 @@ export interface Render {
     sun: SimulationParameters;
     parcel: Parcel;
     plants: { plant_id: string; name: string }[];
+    /** Présent si la scène est animée, d'aujourd'hui à l'horizon. */
+    growth?: PlantGrowth[] | null;
   };
   manifest: {
     artifacts: { type: "scene"; path: string; size_bytes: number }[];
@@ -215,6 +225,7 @@ export interface RenderOverview {
   scenario_id: string | null;
   scenario_name: string | null;
   horizon_years: number;
+  animated: boolean;
   input_revision: number;
   engine_version: string;
   generator_version: string | null;
@@ -309,10 +320,15 @@ export const saveScenario = (id: string, scenario: ScenarioInput, scenarioId?: s
     ? request<Scenario>(`/projects/${id}/scenarios/${scenarioId}`, json("PUT", scenario))
     : request<Scenario>(`/projects/${id}/scenarios`, json("POST", scenario));
 
-export const createRender = (id: string, simulationId: string, horizonYears: number) =>
+export const createRender = (
+  id: string,
+  simulationId: string,
+  horizonYears: number,
+  animated: boolean,
+) =>
   request<Render>(
     `/projects/${id}/renders`,
-    json("POST", { source_simulation_id: simulationId, horizon_years: horizonYears }),
+    json("POST", { source_simulation_id: simulationId, horizon_years: horizonYears, animated }),
   );
 
 export const listRenders = (id: string, signal?: AbortSignal) =>

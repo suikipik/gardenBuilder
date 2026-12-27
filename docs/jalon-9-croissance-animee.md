@@ -1,6 +1,27 @@
-# Jalon 9 : voir le jardin pousser (analyse)
+# Jalon 9 : voir le jardin pousser
 
-Proposition du 27 décembre 2026, non implémentée. Elle prolonge la spécification (§14 : « animations et comparaison temporelle »), à faire après le jalon 8.
+## Réalisé
+
+Étapes 1 et 2 : toutes les plantes sont animées, sur sol plat ou en pente. Dans l'étape 3D, choisir l'horizon « Croissance animée, sur 10 ans ». L'enregistrement en vidéo (étape 3) n'est pas fait.
+
+| Mesure, sur une copie de « Les marres » avec relief et un jeune bouleau | Résultat |
+|---|---|
+| Poids ajouté au GLB | 4,4 Mo (30,5 Mo au total) |
+| Génération de la scène animée | 3,5 s, contre 3,0 s pour la scène fixe |
+| Lecture, ombres comprises (Apple M4 Pro, 2900 × 1280) | 16,7 ms par image, soit 60 images/s |
+
+Ce qui diffère de la proposition :
+
+- la forme de base est celle d'aujourd'hui, et la cible celle de T+10 ;
+- une partie des feuilles naît peu à peu depuis leur branche : avec toutes ses feuilles dès le départ, un bouleau de 1 m formait une boule opaque.
+
+Limite : à l'année 0, une plante détaillée n'est pas identique à sa scène fixe d'aujourd'hui, car elle a les rameaux de T+10. Ses dimensions, elles, sont les mêmes.
+
+---
+
+# Analyse
+
+Proposition du 27 décembre 2026. Elle prolonge la spécification (§14 : « animations et comparaison temporelle »), à faire après le jalon 8.
 
 ## Résultat attendu
 

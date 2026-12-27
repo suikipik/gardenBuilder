@@ -21,6 +21,8 @@ class Mesh(NamedTuple):
     uvs: list[tuple[float, float]]
     colors: list[Vertex]
     indices: list[int]
+    # Point de la branche ou attache de la feuille dont dépend chaque sommet.
+    anchors: list[Vertex]
 
 
 class Branch(NamedTuple):
@@ -147,7 +149,7 @@ def tubes(
     bark: Callable[[Branch, Vertex, float], tuple[float, Vertex]],
 ) -> Mesh:
     """`bark` donne le rayon et la teinte en un point, selon la branche, le point et le rayon."""
-    mesh = Mesh(material, [], [], [], [], [])
+    mesh = Mesh(material, [], [], [], [], [], [])
     for branch in branches:
         points, count = branch.points, branch.segments
         side = (1.0, 0.0, 0.0)
@@ -171,6 +173,7 @@ def tubes(
                     sin(angle),
                 )
                 mesh.positions.append(add(point, normal, radius))
+                mesh.anchors.append(point)
                 mesh.normals.append(normal)
                 # Proportions de la texture conservées autour de la branche.
                 mesh.uvs.append((step / count, travelled / (2 * pi * branch.base_radius)))
@@ -184,7 +187,7 @@ def tubes(
 
 
 def cards(material: Material, sprigs: list[Sprig], shape: CardShape) -> Mesh:
-    mesh = Mesh(material, [], [], [], [], [])
+    mesh = Mesh(material, [], [], [], [], [], [])
     for sprig in sprigs:
         first = len(mesh.positions)
         across = cross(sprig.direction, sprig.normal)
@@ -202,6 +205,7 @@ def cards(material: Material, sprigs: list[Sprig], shape: CardShape) -> Mesh:
                 outward = unit(add(position, sprig.center, -1))
                 facing = add(sprig.normal, across, 0.4 * column)
                 mesh.positions.append(position)
+                mesh.anchors.append(sprig.origin)
                 mesh.normals.append(unit(add(outward, facing, 0.8)))
                 u = left + (0.5 + column * shape.image_half_width) / shape.columns
                 mesh.uvs.append((u, top + down * shape.image_length / shape.rows))
@@ -226,6 +230,13 @@ def spots(radius: float, spacing: float, rng: Random) -> list[tuple[float, float
     return result
 
 
+def scaled(mesh: Mesh, across: float, up: float) -> Mesh:
+    def stretch(points: list[Vertex]) -> list[Vertex]:
+        return [(x * across, y * up, z * across) for x, y, z in points]
+
+    return mesh._replace(positions=stretch(mesh.positions), anchors=stretch(mesh.anchors))
+
+
 def fitted(
     build: Callable[[float, float], list[Mesh]], height_m: float, crown_diameter_m: float
 ) -> list[Mesh]:
@@ -237,7 +248,4 @@ def fitted(
         up = height_m / max(ys)
         across = 2 * crown_diameter_m / (max(xs) - min(xs) + max(zs) - min(zs))
         height, crown = height * up, crown * across
-    return [
-        mesh._replace(positions=[(x * across, y * up, z * across) for x, y, z in mesh.positions])
-        for mesh in meshes
-    ]
+    return [scaled(mesh, across, up) for mesh in meshes]

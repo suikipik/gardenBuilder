@@ -268,9 +268,28 @@ class HorizonState(BaseModel):
     alerts: list[Alert]
 
 
+YearlySizes = Annotated[tuple[Annotated[float, Field(gt=0)], ...], Field(min_length=2)]
+
+
+class PlantGrowth(BaseModel, frozen=True):
+    """Une valeur par an, d'aujourd'hui au dernier horizon."""
+
+    plant_id: str
+    height_m: YearlySizes
+    crown_diameter_m: YearlySizes
+
+    @model_validator(mode="after")
+    def _check_years(self) -> "PlantGrowth":
+        if len(self.height_m) != len(self.crown_diameter_m):
+            raise ValueError("Hauteurs et couronnes ne couvrent pas les mêmes années.")
+        return self
+
+
 class SimulationResult(BaseModel):
     engine_version: str
     states: list[HorizonState]
+    # Absent des simulations faites avant le moteur 0.2.0.
+    growth: list[PlantGrowth] | None = None
 
 
 class Simulation(SimulationResult):
@@ -312,6 +331,8 @@ class Scenario(ScenarioInput):
 class RenderInput(BaseModel):
     source_simulation_id: ObjectId
     horizon_years: int
+    # Croissance animée d'aujourd'hui à l'horizon, qui doit être le dernier.
+    animated: bool = False
 
 
 class RenderPlant(BaseModel, frozen=True):
@@ -334,6 +355,8 @@ class RenderSpec(BaseModel, frozen=True):
     engine_version: str
     input_revision: int
     horizon_years: int
+    # Si présent, une croissance par plante, dans le même ordre : la scène est animée.
+    growth: tuple[PlantGrowth, ...] | None = None
     coordinate_system: Literal["parcel-local-meters"] = "parcel-local-meters"
     sun: SimulationParameters
     parcel: Parcel
@@ -410,6 +433,7 @@ class RenderOverview(BaseModel):
     scenario_id: str | None
     scenario_name: str | None
     horizon_years: int
+    animated: bool
     input_revision: int
     engine_version: str
     # Connus une fois le rendu terminé.

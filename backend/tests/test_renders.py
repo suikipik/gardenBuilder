@@ -204,7 +204,7 @@ def test_render_goes_from_queued_to_completed(
     manifest = render["manifest"]
     assert manifest["render_id"] == render["render_id"]
     assert manifest["source_simulation_id"] == simulation["simulation_id"]
-    assert (manifest["generator_version"], manifest["asset_catalog_version"]) == ("0.3.0", "0.3.0")
+    assert (manifest["generator_version"], manifest["asset_catalog_version"]) == ("0.4.0", "0.3.0")
     [artifact] = manifest["artifacts"]
     assert artifact["sha256"] == hashlib.sha256(scene.content).hexdigest()
     assert artifact["size_bytes"] == len(scene.content)

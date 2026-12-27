@@ -19,15 +19,17 @@ from app.models import (
     Metrics,
     ParcelInput,
     Plant,
+    PlantGrowth,
     PlantState,
     Point,
     SimulationParameters,
     SimulationResult,
 )
 
-ENGINE_VERSION = "0.1.0"
+ENGINE_VERSION = "0.2.0"
 # 0 est l'état actuel, qui sert de point de comparaison.
 HORIZONS_YEARS = (0, 1, 5, 10)
+GROWTH_YEARS = range(HORIZONS_YEARS[-1] + 1)
 MIN_GAP_M = 0.5
 
 
@@ -39,6 +41,20 @@ def grow(current_m: float, mature_m: float, rate_per_year: float, years: int) ->
     if current_m >= mature_m:
         return current_m
     return round(mature_m - (mature_m - current_m) * (1 - rate_per_year) ** years, 4)
+
+
+def _growth(plant: Plant) -> PlantGrowth:
+    """Dimensions année par année, pour animer la pousse. Mêmes formules que les horizons."""
+    species = SPECIES[plant.species_id]
+    rate = species.growth_rate_per_year
+    crown, mature_crown = plant.crown_diameter_m, species.mature_crown_diameter_m
+    return PlantGrowth(
+        plant_id=plant.id,
+        height_m=[
+            grow(plant.height_m, species.mature_height_m, rate, year) for year in GROWTH_YEARS
+        ],
+        crown_diameter_m=[grow(crown, mature_crown, rate, year) for year in GROWTH_YEARS],
+    )
 
 
 def shadow_offset(height_m: float, north_angle_deg: float, sun: SimulationParameters) -> Point:
@@ -127,4 +143,5 @@ def simulate(
     return SimulationResult(
         engine_version=ENGINE_VERSION,
         states=[_state(years, parcel, inventory.plants, parameters) for years in HORIZONS_YEARS],
+        growth=[_growth(plant) for plant in inventory.plants],
     )

@@ -21,6 +21,11 @@ import {
 // Three.js n'est téléchargé que pour afficher une scène.
 const SceneViewer = lazy(() => import("./SceneViewer"));
 
+const titleOf = ({ spec }: Render) => renderTitle({ ...spec, animated: Boolean(spec.growth) });
+
+/** Choix « animation » dans la liste des horizons. */
+const GROWTH = -1;
+
 export const POLL_MS = 700;
 
 interface Source {
@@ -109,6 +114,8 @@ export function RenderView({ project, renderId }: Props) {
   }
 
   const source = sources?.find(({ simulation }) => simulation.simulation_id === sourceId);
+  const animated = horizon === GROWTH;
+  const lastHorizon = source?.simulation.states.at(-1)?.horizon_years ?? 0;
   const selected = renders.find(({ render_id }) => render_id === selectedId);
 
   return (
@@ -141,23 +148,36 @@ export function RenderView({ project, renderId }: Props) {
             </label>
             <label>
               Horizon
-              <select value={horizon} onChange={(event) => setHorizon(Number(event.target.value))}>
+              <select value={animated ? GROWTH : horizon} onChange={(event) => setHorizon(Number(event.target.value))}>
                 {source.simulation.states.map(({ horizon_years: years }) => (
                   <option key={years} value={years}>
                     {horizonLabel(years)}
                   </option>
                 ))}
+                <option value={GROWTH} disabled={!source.simulation.growth}>
+                  Croissance animée, sur {lastHorizon} ans
+                </option>
               </select>
             </label>
             <button
               type="button"
               className="primary"
-              disabled={busy}
-              onClick={() => submit(createRender(project.id, sourceId, horizon))}
+              disabled={busy || (animated && !source.simulation.growth)}
+              onClick={() =>
+                submit(
+                  createRender(project.id, sourceId, animated ? lastHorizon : horizon, animated),
+                )
+              }
             >
               Générer la scène 3D
             </button>
           </div>
+          {!source.simulation.growth && (
+            <p className="hint">
+              Ce calcul est trop ancien pour montrer la croissance animée : relancez-le à l'étape{" "}
+              {source.label === REFERENCE ? "Évolution" : "Scénarios"}.
+            </p>
+          )}
           {source.simulation.input_revision !== project.revision && (
             <p className="hint">
               Le jardin a changé depuis ce calcul : relancez-le à l'étape{" "}
@@ -185,7 +205,7 @@ export function RenderView({ project, renderId }: Props) {
                   aria-pressed={render === selected}
                   onClick={() => setSelectedId(render.render_id)}
                 >
-                  {renderTitle(render.spec)}
+                  {titleOf(render)}
                 </button>
                 <span>{STATUS_LABELS[render.status]}</span>
                 <small>{new Date(render.created_at).toLocaleString("fr-FR")}</small>
@@ -213,7 +233,7 @@ function SelectedRender({ render, busy, onRetry }: SelectedProps) {
 
   return (
     <section aria-label="Rendu sélectionné">
-      <h3>{renderTitle(render.spec)}</h3>
+      <h3>{titleOf(render)}</h3>
       {isPending(render) && (
         <p role="status">{STATUS_LABELS[render.status]} : la scène se prépare…</p>
       )}

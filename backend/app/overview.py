@@ -84,6 +84,7 @@ def build_overview(
             scenario_id=spec.scenario_id,
             scenario_name=spec.scenario_name,
             horizon_years=spec.horizon_years,
+            animated=spec.growth is not None,
             input_revision=spec.input_revision,
             engine_version=spec.engine_version,
             generator_version=manifest.generator_version if manifest else None,

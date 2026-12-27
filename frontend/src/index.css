@@ -535,3 +535,19 @@ td.replaced {
 .outdated {
   color: var(--danger);
 }
+
+.player {
+  align-items: center;
+}
+
+.player input {
+  flex: 1 1 12rem;
+  max-width: 40rem;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.player .moment {
+  min-width: 7rem;
+  font-weight: 600;
+}

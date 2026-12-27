@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  AnimationMixer,
   Box3,
   Color,
   CustomBlending,
   DirectionalLight,
   HemisphereLight,
+  LoopOnce,
   type Material,
   Mesh,
   MeshStandardMaterial,
@@ -25,11 +27,18 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { type Render, sceneUrl } from "./api";
 import { sunDirection } from "./geometry";
+import { yearLabel } from "./labels";
 
 /** Hauteur minimale de la caméra au-dessus d'un relief. */
 const EYE_M = 1.5;
 
 type View = "oblique" | "top" | { plantId: string };
+/** Commandes de la croissance animée ; `share` va de 0 (aujourd'hui) à 1 (dernier horizon). */
+interface Player {
+  play: () => void;
+  pause: () => void;
+  seek: (share: number) => void;
+}
 type PlantName = { id: string; name: string };
 
 /** Recule la caméra juste assez, dans la direction `away`, pour que la boîte tienne dans la vue. */
@@ -98,6 +107,11 @@ export default function SceneViewer({ render }: { render: Render }) {
   const [message, setMessage] = useState("Chargement de la scène…");
   const [error, setError] = useState("");
   const [plants, setPlants] = useState<PlantName[]>([]);
+  const player = useRef<Player>(undefined);
+  const [playing, setPlaying] = useState(false);
+  const [share, setShare] = useState(0);
+  const animated = Boolean(render.spec.growth);
+  const years = render.spec.horizon_years;
 
   useEffect(() => {
     const element = container.current!;
@@ -109,6 +123,7 @@ export default function SceneViewer({ render }: { render: Render }) {
       return;
     }
     const abort = new AbortController();
+    let frameId = 0;
     const scene = new Scene();
     scene.background = new Color("#dce8ee");
     const camera = new PerspectiveCamera(45);
@@ -132,7 +147,7 @@ export default function SceneViewer({ render }: { render: Render }) {
       camera.position.y = hit.point.y + EYE_M;
       camera.lookAt(controls.target);
     }
-    // Rien ne bouge seul : on ne redessine que si la caméra, la taille ou la scène change.
+    // Hors lecture, on ne redessine que si la caméra, la taille ou la scène change.
     const draw = () => {
       stayAboveGround();
       renderer.render(scene, camera);
@@ -151,19 +166,40 @@ export default function SceneViewer({ render }: { render: Render }) {
     async function load() {
       const response = await fetch(sceneUrl(render), { signal: abort.signal });
       if (!response.ok) throw new Error(`fichier introuvable (HTTP ${response.status})`);
-      const { scene: garden } = await new GLTFLoader().parseAsync(
+      const { scene: garden, animations } = await new GLTFLoader().parseAsync(
         await response.arrayBuffer(),
         "",
       );
       if (abort.signal.aborted) return;
       scene.add(garden);
+      const [growth] = animations;
+      const mixer = growth && new AnimationMixer(garden);
+      if (growth && mixer) {
+        const action = mixer.clipAction(growth);
+        // Sinon la dernière image de la boucle serait la première.
+        action.setLoop(LoopOnce, 1);
+        action.clampWhenFinished = true;
+        action.play();
+        // Cadrage sur le jardin adulte : rien ne sort de l'image pendant la lecture.
+        mixer.setTime(growth.duration);
+        garden.updateMatrixWorld(true);
+      }
 
-      const found = new Map<string, Object3D>();
+      // Encombrement de chaque plante, à sa plus grande taille.
+      const found = new Map<string, Box3>();
+      garden.traverse((object) => {
+        if (!(object instanceof Mesh) || !object.geometry.morphAttributes.position) return;
+        // Le chargeur surestime l'encombrement des formes animées, ce qui éloignerait la caméra.
+        object.geometry.computeBoundingBox();
+        object.geometry.computeBoundingSphere();
+      });
       const anisotropy = renderer.capabilities.getMaxAnisotropy();
       // Comme sur le plan, les zones qui débordent de la parcelle ne comptent pas.
       const focus = new Box3();
       garden.traverse((object) => {
-        if (object.userData.plant_id) found.set(object.userData.plant_id, object);
+        if (object.userData.plant_id) {
+          found.set(object.userData.plant_id, new Box3().setFromObject(object));
+        }
         if (object.userData.plant_id || object.userData.kind === "ground") {
           focus.expandByObject(object);
         }
@@ -198,7 +234,7 @@ export default function SceneViewer({ render }: { render: Render }) {
         far: radius * 4,
       });
       light.shadow.normalBias = radius / 1000;
-      // Rien ne bouge : les ombres sont calculées une seule fois.
+      // Les ombres ne sont recalculées que si les plantes changent.
       renderer.shadowMap.autoUpdate = false;
       renderer.shadowMap.needsUpdate = true;
       scene.add(light, light.target, new HemisphereLight("#ffffff", "#8a9a78", 1.6));
@@ -213,7 +249,7 @@ export default function SceneViewer({ render }: { render: Render }) {
         if (typeof view === "object") {
           const plant = found.get(view.plantId);
           if (!plant) return;
-          box = new Box3().setFromObject(plant);
+          box = plant;
           // À hauteur d'homme, le soleil dans le dos et un peu de côté pour garder du relief.
           away = new Vector3(toSun.x, 0, toSun.z).normalize();
           away.applyAxisAngle(new Vector3(0, 1, 0), 0.6).setY(0.08);
@@ -222,6 +258,46 @@ export default function SceneViewer({ render }: { render: Render }) {
         controls.update();
         draw();
       };
+      if (growth && mixer) {
+        let time = 0;
+        let last: number | undefined;
+        const seek = (seconds: number) => {
+          time = Math.min(growth.duration, Math.max(0, seconds));
+          // Une action terminée ne revient pas en arrière sans être relancée.
+          mixer.clipAction(growth).reset();
+          mixer.setTime(time);
+          renderer.shadowMap.needsUpdate = true;
+          setShare(time / growth.duration);
+        };
+        const pause = () => {
+          cancelAnimationFrame(frameId);
+          last = undefined;
+          setPlaying(false);
+        };
+        const tick = (now: number) => {
+          // Un onglet masqué ne fait pas sauter des années au retour.
+          seek(time + Math.min(0.1, last === undefined ? 0 : (now - last) / 1000));
+          last = now;
+          draw();
+          if (time < growth.duration) frameId = requestAnimationFrame(tick);
+          else pause();
+        };
+        player.current = {
+          play: () => {
+            cancelAnimationFrame(frameId);
+            if (time >= growth.duration) seek(0);
+            setPlaying(true);
+            frameId = requestAnimationFrame(tick);
+          },
+          pause,
+          seek: (value) => {
+            pause();
+            seek(value * growth.duration);
+            draw();
+          },
+        };
+        seek(0);
+      }
       show.current("oblique");
       const count = found.size;
       setMessage(`Scène chargée : ${count} plante${count > 1 ? "s" : ""}`);
@@ -234,7 +310,9 @@ export default function SceneViewer({ render }: { render: Render }) {
 
     return () => {
       abort.abort();
+      cancelAnimationFrame(frameId);
       show.current = undefined;
+      player.current = undefined;
       observer.disconnect();
       controls.dispose();
       scene.traverse((object) => {
@@ -278,6 +356,29 @@ export default function SceneViewer({ render }: { render: Render }) {
         )}
         <span role="status">{message}</span>
       </div>
+      {animated && plants.length > 0 && (
+        <div className="toolbar player" role="group" aria-label="Croissance animée">
+          <button
+            type="button"
+            className="primary"
+            onClick={() => (playing ? player.current?.pause() : player.current?.play())}
+          >
+            {playing ? "Pause" : "Lecture"}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={years}
+            step={0.05}
+            value={share * years}
+            aria-label="Année"
+            aria-valuetext={yearLabel(share * years)}
+            onChange={(event) => player.current?.seek(Number(event.target.value) / years)}
+          />
+          <span className="moment">{yearLabel(share * years)}</span>
+          <small>Croissance indicative, pas une prédiction.</small>
+        </div>
+      )}
       <div className="scene" ref={container} role="img" aria-label="Scène 3D du jardin" />
       <p className="hint">
         Glissez pour tourner, molette pour zoomer, clic droit pour déplacer. Les plantes

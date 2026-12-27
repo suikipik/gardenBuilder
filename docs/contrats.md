@@ -44,6 +44,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - Un résultat est immuable. Il porte `engine_version`, `input_revision` (la `revision` du projet) et une copie de la parcelle et de l'inventaire utilisés : il reste lisible quand le jardin change ensuite.
 - `parameters` : `sun_azimuth_deg` (direction du soleil, sens horaire depuis le nord) et `sun_elevation_deg` (10 à 90).
 - `states` : un état pour 0 (aujourd'hui), 1, 5 et 10 ans, avec les plantes, `metrics` et `alerts`.
+- `growth` : hauteur et couronne de chaque plante, une valeur par an de 0 à 10 ans, pour l'animation. Absent des calculs antérieurs au moteur 0.2.0, qui restent lisibles.
 - **Croissance** : `adulte - (adulte - actuel) × (1 - taux)^années`, pour la hauteur et la couronne. Une plante déjà plus grande que la taille adulte du catalogue ne change pas.
 - **Ombre** : la couronne au sol étirée le long de `shadow_offset_m`, de longueur `hauteur / tan(élévation)`.
 - **Surfaces** : union des couronnes ou des ombres, limitée à la parcelle.
@@ -67,6 +68,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 
 `POST /api/projects/{id}/renders` avec `source_simulation_id` et `horizon_years` enregistre une demande et répond aussitôt (202). Suivi par `GET …/renders/{render_id}`, fichier par `GET …/scene`.
 
+- `animated` (faux par défaut) : croissance animée d'aujourd'hui au dernier horizon, le seul accepté. Le RenderSpec porte alors `growth`.
 - `status` : `queued`, `running`, `completed` ou `failed`, avec la date de chaque étape.
 - **RenderSpec** (`spec`) : immuable et autonome. Il copie la parcelle, le soleil et les dimensions des plantes à l'horizon demandé ; le worker ne relit jamais le projet. `scenario_id` est renseigné si la source est une variante. L'identifiant du rendu est porté par la demande, pas par le RenderSpec, pour qu'une relance réutilise la même spécification.
 - **Manifest** : ce qui a réellement été produit (chemin, taille, SHA-256), l'erreur éventuelle, `generator_version` et `asset_catalog_version`. Il est en base et dans `data/renders/{render_id}/manifest.json`, à côté de `scene.glb`.
@@ -75,6 +77,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - **Repère du GLB** : en mètres, `x` de la parcelle → `x`, `y` → `-z`, hauteur → `y`. Chaque plante est un nœud qui porte son `plant_id`.
 - **Modèles** : `asset_key` désigne une forme simple, d'un volume unité mis à l'échelle par le nœud, ou une plante détaillée (`betula-pendula-01`, `backend/app/plants.py`), construite à sa taille réelle, sans échelle. La forme d'une plante détaillée dépend de `plant_id` : la même plante garde sa charpente d'un horizon à l'autre. Une demande relancée garde son `asset_key`, donc son ancien modèle.
 - **Relief** (`backend/app/ground.py`) : toutes les surfaces sont découpées sur les mêmes triangles de 0,5 m, donc sans fente. Un nœud `surroundings` montre les abords ; une zone est coupée au bord du relief. La surface d'une mare est horizontale, sous le point le plus bas de sa rive ; l'eau d'un ruisseau ne remonte jamais vers l'aval. Un arbre garde son tronc vertical, les autres plantes épousent la pente.
+- **Animation** : une animation glTF standard, une clé par an, 5 secondes par an. Une plante détaillée porte la forme d'aujourd'hui et une cible de déformation vers celle de T+10 ; une forme simple change d'échelle, ou se déforme si elle épouse une pente. Hauteur et couronne partagent le même avancement, car le moteur leur applique le même taux. Le viewer ne connaît aucune formule.
 - À spécification et versions égales, le fichier est identique octet pour octet. Changer la génération impose d'incrémenter `GENERATOR_VERSION`, changer un modèle `ASSET_CATALOG_VERSION`.
 
 ## Synthèse (`schema_version` 1.0)
@@ -85,7 +88,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - `source` d'un rendu : `current`, `superseded` (la simulation existe, mais une plus récente l'a remplacée) ou `missing`. Une simulation de scénario remplacée avant l'API 0.7.0 n'a pas été conservée : ses rendus sont `missing`, mais restent consultables.
 - `scene` : le fichier comparé au SHA-256 du manifest (`ok`, `missing`, `altered`).
 
-`POST …/replay` refait la dernière simulation, tous les scénarios et chaque couple (futur, horizon) déjà rendu, sur le jardin actuel et avec les mêmes réglages. Si un calcul est refusé, rien n'est enregistré. Les anciens résultats sont conservés. À jardin et versions égaux, les résultats et les fichiers GLB sont identiques.
+`POST …/replay` refait la dernière simulation, tous les scénarios et chaque couple (futur, horizon) déjà rendu, fixe ou animé, sur le jardin actuel et avec les mêmes réglages. Si un calcul est refusé, rien n'est enregistré. Les anciens résultats sont conservés. À jardin et versions égaux, les résultats et les fichiers GLB sont identiques.
 
 ## Limites connues
 
