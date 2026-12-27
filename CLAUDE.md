@@ -5,7 +5,7 @@ Référence produit : `docs/specification.md`. Lire la section du jalon concern�
 ## Commandes
 
 - `make install`, `make dev`
-- `make check` : ruff, types et build frontend (`make -j2 check` en parallèle)
+- `make check` : ruff, types, build frontend et données privées (`make -j2 check` en parallèle)
 - `make telephone` : installe ou met à jour le service du téléphone (port 8742, machine Tailscale « jardin »), sur les vraies données
 
 ## Conventions
@@ -18,6 +18,7 @@ Référence produit : `docs/specification.md`. Lire la section du jalon concern�
 - Un scénario ne modifie jamais sa référence ; un RenderSpec soumis est immuable.
 - Un relevé du terrain ne modifie jamais le jardin de lui-même. Sa position GPS ne sort pas de la base locale (skill `releve`).
 - L'assistant intégré (`backend/app/assistant.py`) lit et propose ; seul un appui de l'utilisateur modifie le jardin ou le code. Ne pas élargir ses droits sans accord.
+- Le dépôt GitHub est public : ni position, ni adresse, ni e-mail, ni photo du terrain, ni clé dans le code, les exemples ou les messages de commit. Un hook contrôle le diff avant chaque envoi ; ne jamais le contourner (`--no-verify`) sans accord.
 - L'accès distant passe par `tailscale serve`, jamais `tailscale funnel`.
 - POC : la vitesse passe avant la qualité pour l'instant. Pas de tests automatisés ni de CI, même si la spécification en demande ; `make check` et un essai rapide suffisent. Ne jamais déclarer vérifié ce qui n'a pas été essayé.
 - Interface et documentation en français, code en anglais.

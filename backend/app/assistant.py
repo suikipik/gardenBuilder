@@ -639,7 +639,7 @@ class Assistant:
 
     def _check(self) -> dict[str, bool]:
         """Vérification relancée par le serveur : le compte rendu de Claude ne suffit pas."""
-        targets = {"API": "check-api", "interface": "check-web"}
+        targets = {"API": "check-api", "interface": "check-web", "données privées": "check-private"}
 
         def run(target: str) -> bool:
             code, output = self._run(["make", target], self._worktree, CHECK_TIMEOUT_S)

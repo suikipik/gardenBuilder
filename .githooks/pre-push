@@ -1,0 +1,3 @@
+#!/bin/sh
+# Installé par `make install`. Le dépôt GitHub est public.
+exec python3 "$(dirname "$0")/../scripts/check_private.py" --pre-push
