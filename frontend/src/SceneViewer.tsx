@@ -32,6 +32,9 @@ import { yearLabel } from "./labels";
 /** Hauteur minimale de la caméra au-dessus d'un relief. */
 const EYE_M = 1.5;
 
+/** Avance maximale de la croissance animée entre deux images, en secondes. */
+const MAX_STEP_S = 2;
+
 type View = "oblique" | "top" | { plantId: string };
 /** Commandes de la croissance animée ; `share` va de 0 (aujourd'hui) à 1 (dernier horizon). */
 interface Player {
@@ -275,8 +278,9 @@ export default function SceneViewer({ render }: { render: Render }) {
           setPlaying(false);
         };
         const tick = (now: number) => {
-          // Un onglet masqué ne fait pas sauter des années au retour.
-          seek(time + Math.min(0.1, last === undefined ? 0 : (now - last) / 1000));
+          // Un onglet masqué ne fait pas sauter des années au retour, mais une machine lente
+          // garde le bon rythme, avec moins d'images.
+          seek(time + Math.min(MAX_STEP_S, last === undefined ? 0 : (now - last) / 1000));
           last = now;
           draw();
           if (time < growth.duration) frameId = requestAnimationFrame(tick);
