@@ -7,7 +7,7 @@ Référence produit : `docs/specification.md`. Lire la section du jalon concern�
 - `make install`, `make dev`
 - `make check` : ruff, pytest, Vitest, types et build frontend (`make -j2 check` en parallèle)
 - `make e2e` : Playwright, sur des ports et des données dédiés
-- `make telephone` : installe ou met à jour le service du téléphone (port 8742, Tailscale 8443), sur les vraies données
+- `make telephone` : installe ou met à jour le service du téléphone (port 8742, machine Tailscale « jardin »), sur les vraies données
 
 ## Conventions
 

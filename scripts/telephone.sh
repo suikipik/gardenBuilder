@@ -7,28 +7,60 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/service.sh"
 PORT=8742
-HTTPS_PORT=8443
+HTTPS_PORT=443
+
+# Le jardin a sa propre machine Tailscale, donc son propre nom. Avec le nom du Mac et un autre port,
+# Android le confond avec une appli déjà installée depuis ce Mac et ouvre celle-ci à la place.
+NODE_NAME=jardin
+NODE_BIN="$(brew --prefix 2>/dev/null || echo /opt/homebrew)/opt/tailscale/bin"
+NODE_DIR="$HOME/Library/Application Support/garden-builder/tailscale"
+node_tailscale() { "$NODE_BIN/tailscale" --socket="$NODE_DIR/tailscaled.sock" "$@"; }
+node_state() {
+  node_tailscale status --json 2>/dev/null | python3 -c '
+import json, sys
+try: print(json.load(sys.stdin)["BackendState"])
+except ValueError: print("Stopped")'
+}
 
 if [ "${1:-}" = "--off" ]; then
-  tailscale serve --https=$HTTPS_PORT off 2>/dev/null || true
+  node_tailscale serve --https=$HTTPS_PORT off 2>/dev/null || true
   remove_service server
-  echo "Service et adresse retirés. Les données sont intactes."; exit 0
+  remove_service tailscale
+  echo "Service et adresse retirés. Les données sont intactes."
+  echo "La machine « $NODE_NAME » reste dans la console Tailscale : supprimez-la si elle ne sert plus."; exit 0
 fi
 
-for tool in uv npm tailscale sqlite3; do
+for tool in uv npm sqlite3; do
   command -v $tool >/dev/null || { echo "Il manque $tool."; exit 1; }
 done
-tailscale status >/dev/null 2>&1 || { echo "Ouvrez Tailscale sur le Mac et connectez-vous."; exit 1; }
+[ -x "$NODE_BIN/tailscaled" ] || {
+  echo "Il manque Tailscale : « brew install tailscale », puis « brew unlink tailscale » si l'appli Tailscale est déjà là."
+  exit 1
+}
 
-# Nom du Mac et compte autorisé.
-read -r NAME OWNER < <(tailscale status --json | python3 -c '
+# Sans carte réseau virtuelle : ni droits d'administrateur, ni conflit avec l'appli Tailscale du Mac.
+if [ "$(node_state)" = Stopped ]; then
+  mkdir -p "$NODE_DIR"; chmod 700 "$NODE_DIR"
+  SERVICE_PATH="/usr/bin:/bin"
+  start_service tailscale "$NODE_DIR" "" "$NODE_BIN/tailscaled" --tun=userspace-networking \
+    --statedir="$NODE_DIR" --socket="$NODE_DIR/tailscaled.sock" --port=0
+  for _ in $(seq 1 40); do [ "$(node_state)" != Stopped ] && break; sleep 0.5; done
+fi
+if [ "$(node_state)" != Running ]; then
+  # Affiche le lien de connexion, à ouvrir une seule fois.
+  node_tailscale up --hostname="$NODE_NAME" --accept-dns=false --timeout=15s || true
+  [ "$(node_state)" = Running ] || { echo "Ouvrez le lien ci-dessus, puis relancez ce script."; exit 1; }
+fi
+
+# Nom de la machine et compte autorisé.
+read -r NAME OWNER < <(node_tailscale status --json | python3 -c '
 import json, sys
 status = json.load(sys.stdin)
 me = status["Self"]
 print(me["DNSName"].rstrip("."), status["User"][str(me["UserID"])]["LoginName"])')
 # Ce que le port HTTPS sert déjà.
 serve_state() {
-  tailscale serve status --json | python3 -c '
+  node_tailscale serve status --json | python3 -c '
 import json, sys
 state, port, target = json.load(sys.stdin) or {}, sys.argv[1], sys.argv[2]
 if any(on and name.endswith(":" + port) for name, on in (state.get("AllowFunnel") or {}).items()):
@@ -71,17 +103,17 @@ for _ in $(seq 1 60); do
   curl -sf -m 2 "http://127.0.0.1:$PORT/api/health" >/dev/null && break
   sleep 0.5
 done
-tailscale serve --bg --https=$HTTPS_PORT "http://127.0.0.1:$PORT" >/dev/null
+node_tailscale serve --bg --https=$HTTPS_PORT "http://127.0.0.1:$PORT" >/dev/null
 if [ "$(serve_state)" != ok ]; then
-  tailscale serve --https=$HTTPS_PORT off
+  node_tailscale serve --https=$HTTPS_PORT off
   echo "ARRÊT : adresse publique, retirée."; exit 1
 fi
 
-URL="https://$NAME:$HTTPS_PORT"
+URL="https://$NAME"
 FAILED=0
 check() { # libellé, code attendu, arguments de curl
   local label="$1" expected="$2" code; shift 2
-  code=$(curl -s -o /dev/null -m 20 -w '%{http_code}' "$@" || true)
+  code=$(curl -s -o /dev/null -m 40 -w '%{http_code}' "$@" || true)
   if [ "$code" = "$expected" ]; then echo "  ✓ $label"; else echo "  ✗ $label (reçu $code)"; FAILED=1; fi
 }
 check "service local" 200 "http://127.0.0.1:$PORT/api/health"

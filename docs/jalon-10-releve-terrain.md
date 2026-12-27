@@ -6,7 +6,7 @@ Objectif : ouvrir l'application sur le téléphone, au bord des mares et sans Wi
 
 |Repris|Changé|
 |---|---|
-|Service `launchd` sur le Mac, Mac éveillé sur secteur|Ports à part : 8742 en local, 8443 par Tailscale|
+|Service `launchd` sur le Mac, Mac éveillé sur secteur|Port 8742 en local et machine Tailscale à part, « jardin » : avec le même nom et un autre port, Android ouvrait l'appli de l'aspirateur|
 |Tailscale Serve, jamais Funnel|Identité Tailscale vérifiée par l'API, donc pas de jeton à recopier|
 |Appli installable, QR code|L'interface s'ouvre aussi sans réseau|
 |Whisper large-v3-turbo sur le Mac|Le mémo est gardé et transcrit après coup : aucune attente sur place|

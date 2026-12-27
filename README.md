@@ -36,7 +36,7 @@ make telephone          # installe ou met à jour l'application ; affiche un QR 
 make claude-telephone   # garde Claude Code joignable depuis l'appli Claude du téléphone
 ```
 
-- Prérequis : macOS, Tailscale connecté au même compte sur le Mac et le téléphone. Le Mac reste allumé, sur secteur, capot ouvert.
+- Prérequis : macOS, Tailscale de Homebrew (`brew install tailscale`) et l'appli Tailscale du téléphone, sur le même compte. Au premier lancement, un lien ajoute la machine « jardin » à votre réseau privé. Le Mac reste allumé, sur secteur, capot ouvert.
 - **Relevé sur place** : photos, mémo vocal transcrit sur le Mac, note et position. Sans réseau, les relevés restent dans le téléphone et partent quand la page est ouverte et que le réseau revient.
 - **Claude Code** : la session « Garden Builder » s'ouvre dans l'appli Claude, onglet Code. Demandez-lui de traiter vos relevés ou d'améliorer l'application, au clavier ou à la voix.
 - Le premier mémo peut télécharger le modèle Whisper, environ 1,6 Go.
