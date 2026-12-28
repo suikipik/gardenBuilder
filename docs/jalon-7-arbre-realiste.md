@@ -11,7 +11,20 @@
 | Fougère aigle | Frondes triangulaires divisées, sur de longs pétioles | `covers.py` |
 | Ronce | Tiges arquées entremêlées, folioles dentées, quelques fleurs | `covers.py` |
 
-La saison représentée est la fin du printemps, quand le genêt fleurit et que le bouleau est en feuilles. Un arbuste bien plus large que haut, comme la « bande de genêts » de 8 m, devient un fourré de plusieurs pieds. Les plantes « à identifier » et les espèces absentes du jardin (chêne, aulne, saule blanc, noisetier) gardent une forme simple.
+La saison représentée est la fin du printemps, quand le genêt fleurit et que le bouleau est en feuilles. Un arbuste bien plus large que haut, comme la « bande de genêts » de 8 m, devient un fourré de plusieurs pieds. Les plantes « à identifier », l'aulne et le saule blanc gardent une forme simple.
+
+### Extension aux espèces des relevés
+
+Écrite le 28 décembre 2026. **Aspect, poids du fichier et fluidité restent à vérifier** : le code n'a pas pu être exécuté lors de son écriture.
+
+| Plantes | Code |
+|---|---|
+| Chêne, châtaignier, noyer, cerisier, prunier, mirabellier, pêcher, poirier, figuier, ginkgo, arbre à caramel | Modèle du bouleau, réglé par espèce dans `species_models.py` |
+| Noisetier, sureau, lilas, arbousier, cornouiller, amélanchier, viorne, azalée, saule des vanniers | Modèle d'arbuste, réglé par espèce dans `species_models.py` |
+| Épicéa de Sitka, cèdre du Japon | `conifers.py` |
+| Bambou géant | `bamboo.py` |
+
+Leurs feuillages sont dessinés au moment du rendu (`foliage.py`). Le détail total de la scène est partagé entre les plantes (`docs/contrats.md`).
 
 ### Pourquoi une génération par programme
 

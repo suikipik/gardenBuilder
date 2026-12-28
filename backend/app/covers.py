@@ -51,15 +51,19 @@ BRAMBLE_CANES = Material(name="bramble-canes")
 MAX_TUSSOCKS = 260
 MAX_FRONDS = 1400
 MAX_CANES = 420
+# Triangles d'un pied, à peu près.
+TUSSOCK_TRIANGLES = 144
+FROND_TRIANGLES = 28
+CANE_TRIANGLES = 230
 
 
 def _spacing(crown: float, wanted: float, maximum: int) -> float:
     return max(wanted, crown / 2 * (pi / maximum) ** 0.5)
 
 
-def build_rush(seed: str, height_m: float, crown_m: float) -> list[Mesh]:
+def build_rush(seed: str, height_m: float, crown_m: float, budget: int) -> list[Mesh]:
     """Jonc diffus : touffes denses de tiges dressées qui s'évasent."""
-    spacing = _spacing(crown_m, 0.4, MAX_TUSSOCKS)
+    spacing = _spacing(crown_m, 0.4, min(MAX_TUSSOCKS, max(12, budget // TUSSOCK_TRIANGLES)))
 
     def build(height: float, crown: float) -> list[Mesh]:
         sprigs = []
@@ -94,9 +98,9 @@ def build_rush(seed: str, height_m: float, crown_m: float) -> list[Mesh]:
     return fitted(build, height_m, crown_m)
 
 
-def build_bracken(seed: str, height_m: float, crown_m: float) -> list[Mesh]:
+def build_bracken(seed: str, height_m: float, crown_m: float, budget: int) -> list[Mesh]:
     """Fougère aigle : frondes isolées, dressées puis arquées à l'horizontale."""
-    spacing = _spacing(crown_m, 0.24, MAX_FRONDS)
+    spacing = _spacing(crown_m, 0.24, min(MAX_FRONDS, max(12, budget // FROND_TRIANGLES)))
 
     def build(height: float, crown: float) -> list[Mesh]:
         sprigs = []
@@ -135,9 +139,9 @@ def build_bracken(seed: str, height_m: float, crown_m: float) -> list[Mesh]:
     return fitted(build, height_m, crown_m)
 
 
-def build_bramble(seed: str, height_m: float, crown_m: float) -> list[Mesh]:
+def build_bramble(seed: str, height_m: float, crown_m: float, budget: int) -> list[Mesh]:
     """Ronce : longues tiges arquées et entremêlées, couvertes de feuilles."""
-    spacing = _spacing(crown_m, 0.3, MAX_CANES)
+    spacing = _spacing(crown_m, 0.3, min(MAX_CANES, max(12, budget // CANE_TRIANGLES)))
 
     def build(height: float, crown: float) -> list[Mesh]:
         radius = crown / 2

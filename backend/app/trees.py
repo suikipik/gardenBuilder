@@ -5,12 +5,14 @@ la graine et de sa place dans l'arbre : quand la plante grandit, elle garde la m
 Changer un paramètre ou une forme impose d'incrémenter `ASSET_CATALOG_VERSION`.
 """
 
+from collections.abc import Callable
 from math import cos, hypot, pi, radians, sin, sqrt
 from random import Random
 from typing import NamedTuple
 
 from app.assets import Material, Vertex
 from app.growth import (
+    COARSE_BELOW,
     GOLDEN_ANGLE,
     Branch,
     CardShape,
@@ -28,13 +30,23 @@ from app.growth import (
     perpendicular,
     scaled,
     shares,
+    simplified,
+    triangle_count,
     tubes,
     unit,
 )
 
 # Au-delà, les rameaux feuillés sont plus espacés et un peu plus grands : le fichier reste borné.
 MAX_SPRIGS = 7000
+MAX_SPREAD = 4
 MIN_HEIGHT_M = 2
+
+
+def _birch_crown(share: float) -> float:
+    """Largeur relative de la couronne, de sa base (0) à la cime (1)."""
+    if share < 0.3:
+        return 0.72 + 0.28 * share / 0.3
+    return ((1 - share) / 0.7) ** 0.8
 
 
 class TreeModel(NamedTuple):
@@ -59,6 +71,12 @@ class TreeModel(NamedTuple):
     trunk_tint: Vertex
     base_tint: Vertex
     twig_tint: Vertex
+    crown_shape: Callable[[float], float] = _birch_crown
+    # Redressement des branches, à la base puis au bout.
+    primary_lift: tuple[float, float] = (0.3, -1.1)
+    # Tendance des feuilles à se dresser ; négative, elles pendent.
+    sprig_rise: float = -0.35
+    card: CardShape = CardShape()
 
 
 BIRCH = TreeModel(
@@ -91,15 +109,8 @@ BIRCH = TreeModel(
 )
 
 
-def _crown_profile(share: float) -> float:
-    """Largeur relative de la couronne, de sa base (0) à la cime (1)."""
-    if share < 0.3:
-        return 0.72 + 0.28 * share / 0.3
-    return ((1 - share) / 0.7) ** 0.8
-
-
 def _skeleton(
-    model: TreeModel, seed: str, height: float, crown: float, spread: float
+    model: TreeModel, seed: str, height: float, crown: float, primaries: int, spread: float
 ) -> list[Branch]:
     """`spread` élargit l'espacement des rameaux des très grands arbres."""
     rng = Random(f"{seed}/trunk")
@@ -138,24 +149,25 @@ def _skeleton(
             )
             branches.append(Branch(path, line, 0.004, 0.0015, 3, True))
 
-    for index in range(model.primary_count):
+    for index in range(primaries):
         path = f"p{index}"
         rng = Random(f"{seed}/{path}")
-        rank = ((index + 0.5) / model.primary_count) ** 0.9
+        rank = ((index + 0.5) / primaries) ** 0.9
         level = model.crown_base_ratio + (0.97 - model.crown_base_ratio) * rank
         origin, _ = along_at(trunk, level)
         low, high = model.primary_angles_deg
         tilt = radians(low + (high - low) * rank + rng.uniform(-7, 7))
-        reach = crown / 2 * _crown_profile(rank) * rng.uniform(0.82, 1.05)
+        reach = crown / 2 * model.crown_shape(rank) * rng.uniform(0.82, 1.05)
         length = max(0.25, reach / sin(tilt) * 0.95)
         azimuth = index * GOLDEN_ANGLE + rng.uniform(-0.35, 0.35)
-        # Dressée à la base, la branche s'arque au bout sous son poids.
+        # Dressée à la base, une branche souple s'arque au bout sous son poids.
+        lift = model.primary_lift
         line = grow(
             origin,
             direction_at(azimuth, tilt),
             length,
             9,
-            (0.3 / length, -1.1 / length),
+            (lift[0] / length, lift[1] / length),
             0.035,
             rng,
         )
@@ -191,6 +203,8 @@ def _sprigs(
     model: TreeModel, seed: str, branches: list[Branch], height: float, crown: float, spread: float
 ) -> list[Sprig]:
     center = (0, height * (model.crown_base_ratio + 1) / 2 * 0.9, 0)
+    # Sur un jeune plant étroit, les rameaux feuillés restent plus petits que la couronne.
+    leafy_length = min(model.sprig_length_m * spread, 0.25 * crown)
     sprigs = []
     for branch in branches:
         if not branch.leafy:
@@ -204,7 +218,7 @@ def _sprigs(
         for index in range(count):
             origin, along = along_at(branch.points, (index + 1) / count)
             aside = direction_at(rng.uniform(0, 2 * pi), rng.uniform(0.8, 2.4))
-            direction = unit(add(add(along, aside, 0.75), (0, -0.35, 0)))
+            direction = unit(add(add(along, aside, 0.75), (0, model.sprig_rise, 0)))
             outward = unit(add(origin, center, -1))
             jitter = direction_at(rng.uniform(0, 2 * pi), rng.uniform(0, pi))
             normal = perpendicular(direction, add(outward, jitter, 0.9))
@@ -222,7 +236,7 @@ def _sprigs(
                     direction,
                     normal,
                     (0, height * 0.45, 0),
-                    model.sprig_length_m * spread * rng.uniform(0.8, 1.15),
+                    leafy_length * rng.uniform(0.8, 1.15),
                     rng.randrange(4),
                     min(1, light),
                 )
@@ -237,22 +251,37 @@ def _scaled(branches: list[Branch], across: float, up: float) -> list[Branch]:
     ]
 
 
-def build_tree(model: TreeModel, seed: str, height_m: float, crown_diameter_m: float) -> list[Mesh]:
-    """Bois puis feuillage, dont l'ensemble atteint la hauteur et la couronne demandées."""
+def build_tree(
+    model: TreeModel, seed: str, height_m: float, crown_diameter_m: float, budget: int
+) -> list[Mesh]:
+    """Bois puis feuillage, dont l'ensemble atteint la hauteur et la couronne demandées.
+
+    `budget` : nombre de triangles visé.
+    """
     if height_m < MIN_HEIGHT_M:
         # Un semis est la réduction d'un jeune arbre, sinon ses feuilles dépasseraient sa couronne.
         scale = height_m / MIN_HEIGHT_M
         return [
             scaled(mesh, scale, scale)
-            for mesh in build_tree(model, seed, MIN_HEIGHT_M, crown_diameter_m / scale)
+            for mesh in build_tree(model, seed, MIN_HEIGHT_M, crown_diameter_m / scale, budget)
         ]
     size = height_m, crown_diameter_m
+    coarse = budget < COARSE_BELOW
+    card = model.card._replace(segments=1) if coarse else model.card
+    primaries = max(8, round(model.primary_count * min(1, budget / COARSE_BELOW) ** 0.5))
+
+    def wood(branches: list[Branch]) -> list[Branch]:
+        return simplified(branches) if coarse else branches
+
     spread = 1.0
-    base = _skeleton(model, seed, *size, spread)
-    while (count := len(_sprigs(model, seed, base, *size, spread))) > MAX_SPRIGS:
+    while True:
+        base = _skeleton(model, seed, *size, primaries, spread)
+        leaves = _sprigs(model, seed, base, *size, spread)
+        excess = max(len(leaves) / MAX_SPRIGS, triangle_count(wood(base), leaves, card) / budget)
+        if excess <= 1 or spread >= MAX_SPREAD:
+            break
         # Espacer les rameaux agit sur deux niveaux de branches, donc à peu près au carré.
-        spread *= max(1.03, sqrt(count / MAX_SPRIGS))
-        base = _skeleton(model, seed, *size, spread)
+        spread *= max(1.03, sqrt(excess))
     across = up = 1.0
     # Les feuilles dépassent des rameaux sans changer de taille : on ajuste par approches.
     for _ in range(5):
@@ -272,4 +301,4 @@ def build_tree(model: TreeModel, seed: str, height_m: float, crown_diameter_m: f
             tint = mix(tint, model.base_tint, min(1, foot * 1.1))
         return radius, tint
 
-    return [tubes(model.bark, branches, bark), cards(model.leaves, sprigs, CardShape())]
+    return [tubes(model.bark, wood(branches), bark), cards(model.leaves, sprigs, card)]

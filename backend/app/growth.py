@@ -13,6 +13,11 @@ from app.assets import Material, Vertex
 GOLDEN_RATIO = 0.6180339887
 GOLDEN_ANGLE = 2 * pi * GOLDEN_RATIO
 
+# Triangles d'une plante quand rien ne la limite.
+FULL_BUDGET = 100_000
+# Sous ce budget, le bois a moins de facettes et chaque carte de feuillage est une seule surface.
+COARSE_BELOW = 40_000
+
 
 class Mesh(NamedTuple):
     material: Material
@@ -133,6 +138,24 @@ def shares(count: int, start: float) -> Iterator[float]:
     """Répartition régulière dont les premières places ne bougent pas quand `count` augmente."""
     for index in range(count):
         yield start + (1 - start) * ((index + 1) * GOLDEN_RATIO % 1)
+
+
+def simplified(branches: list[Branch]) -> list[Branch]:
+    """Mêmes branches avec moins de facettes, pour les plantes au budget réduit."""
+    result = []
+    for branch in branches:
+        steps = len(branch.points) - 1
+        kept = max(1, round(steps / 2.5))
+        points = [branch.points[round(index * steps / kept)] for index in range(kept + 1)]
+        segments = max(3, round(branch.segments * 0.6))
+        result.append(branch._replace(points=points, segments=segments))
+    return result
+
+
+def triangle_count(branches: list[Branch], sprigs: list[Sprig], shape: CardShape) -> int:
+    """Triangles que produiront `tubes` et `cards`."""
+    wood = sum(2 * branch.segments * (len(branch.points) - 1) for branch in branches)
+    return wood + 4 * shape.segments * len(sprigs)
 
 
 def extent(branches: list[Branch], sprigs: list[Sprig]) -> tuple[float, float]:

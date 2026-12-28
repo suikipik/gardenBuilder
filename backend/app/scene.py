@@ -15,13 +15,14 @@ from shapely.geometry.base import BaseGeometry
 from shapely.geometry.polygon import orient
 
 from app.assets import ASSETS, Material, Vertex, revolve
+from app.foliage import FOLIAGE, foliage_png
 from app.ground import Ground, Surface
 from app.growth import Mesh
 from app.models import PlantGrowth, RenderPlant, RenderSpec
-from app.plants import DETAILED, TREES
+from app.plants import DETAILED, TREES, budgets
 from app.sprouting import today, yearly_progress
 
-GENERATOR_VERSION = "0.4.0"
+GENERATOR_VERSION = "0.5.0"
 
 GROUND_COLOR = "#a9bd8c"
 # Abords de la parcelle, visibles seulement s'il y a un relief.
@@ -50,6 +51,10 @@ _ARRAY_BUFFER, _ELEMENT_BUFFER = 34962, 34963
 
 class UnknownAssetError(Exception):
     pass
+
+
+def _image(name: str) -> bytes:
+    return foliage_png(name) if name in FOLIAGE else (TEXTURES_DIR / name).read_bytes()
 
 
 def _linear(color: str) -> list[float]:
@@ -215,7 +220,7 @@ class _Glb:
             primitives.append(
                 {
                     "attributes": attributes,
-                    "indices": self._indices(part.indices),
+                    "indices": self._indices(part.indices, short=count < 65_535),
                     "material": self._material(part.material),
                     **(self._grown(part.positions, grown[index]) if grown else {}),
                 }
@@ -286,7 +291,7 @@ class _Glb:
             {
                 "name": name,
                 "mimeType": _MEDIA_TYPES[Path(name).suffix],
-                "bufferView": self._view((TEXTURES_DIR / name).read_bytes()),
+                "bufferView": self._view(_image(name)),
             }
             for name in self._images
         ]
@@ -380,8 +385,12 @@ def _add_plant(
     growth: PlantGrowth | None,
     ground: Ground | None,
     shared: dict[str, int],
+    budget: int,
 ) -> None:
-    """Pose une plante à sa taille, ou à celle d'aujourd'hui suivie de sa croissance."""
+    """Pose une plante à sa taille, ou à celle d'aujourd'hui suivie de sa croissance.
+
+    `budget` : triangles visés si elle est détaillée.
+    """
     key, name = plant.asset_key, plant.name
     x, y = plant.position_m
     foot = ground.height(x, y) if ground else 0
@@ -400,7 +409,7 @@ def _add_plant(
 
     if key in DETAILED:
         # Construite à sa taille : ni les feuilles ni l'écorce ne sont étirées.
-        parts = DETAILED[key](plant.plant_id, height, crown)
+        parts = DETAILED[key](plant.plant_id, height, crown, budget)
         last = [settle(part.positions) for part in parts]
         first = last
         if progress:
@@ -442,6 +451,6 @@ def build_scene(spec: RenderSpec) -> bytes:
     _add_ground(glb, spec, ground)
     shared: dict[str, int] = {}
     growths = spec.growth or (None,) * len(spec.plants)
-    for plant, growth in zip(spec.plants, growths, strict=True):
-        _add_plant(glb, plant, growth, ground, shared)
+    for plant, growth, budget in zip(spec.plants, growths, budgets(spec.plants), strict=True):
+        _add_plant(glb, plant, growth, ground, shared, budget)
     return glb.to_bytes()

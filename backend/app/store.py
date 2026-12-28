@@ -8,7 +8,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from app.assets import asset_key
 from app.models import (
     MAX_PLANTS,
     Calibration,
@@ -34,6 +33,7 @@ from app.models import (
     Terrain,
     Watercourse,
 )
+from app.plants import asset_key
 from app.simulation import simulate
 
 

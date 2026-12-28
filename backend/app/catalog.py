@@ -89,6 +89,15 @@ CATALOG = [
         (12, 8),
         0.05,
     ),
+    _species(
+        "picea-sitchensis",
+        "Épicéa de Sitka",
+        "Picea sitchensis",
+        "tree",
+        (15, 5),
+        (40, 10),
+        0.03,
+    ),
     _species("conifer-unknown", "Conifère à identifier", None, "tree", (15, 5), (25, 8), 0.04),
     _species("tree-unknown", "Arbre à identifier", None, "tree", (6, 4), (15, 8), 0.04),
     _species(

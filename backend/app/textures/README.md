@@ -6,4 +6,6 @@
 | `willow_bark_*.jpg` | [Poly Haven, Bark Willow 02](https://polyhaven.com/a/bark_willow_02), version 1K reprise d'EZ-Tree | CC0 1.0 |
 | `*.png` | Dessinés par `backend/tools/draw_foliage.py` | MIT, comme le projet |
 
+Les autres feuillages n'ont pas de fichier : `backend/app/foliage.py` les dessine au moment du rendu. Les écorces ci-dessus servent à plusieurs espèces, chacune avec sa teinte.
+
 Modifier une image impose d'incrémenter `ASSET_CATALOG_VERSION`.

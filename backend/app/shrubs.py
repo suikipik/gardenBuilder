@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from app.assets import Material, Vertex
 from app.growth import (
+    COARSE_BELOW,
     GOLDEN_ANGLE,
     Branch,
     CardShape,
@@ -25,7 +26,9 @@ from app.growth import (
     mix,
     perpendicular,
     shares,
+    simplified,
     spots,
+    triangle_count,
     tubes,
     unit,
 )
@@ -33,6 +36,8 @@ from app.growth import (
 # Au-delà, les pousses sont plus espacées et plus grandes : le fichier reste borné.
 MAX_TRIANGLES = 90_000
 MAX_FEET = 40
+# Un pied allégé au plus compte à peu près autant de triangles.
+MIN_FOOT_TRIANGLES = 900
 
 
 class ShrubModel(NamedTuple):
@@ -172,7 +177,7 @@ def _shoots(model: ShrubModel, seed: str, foot: Vertex, height: float, branches,
                     direction,
                     normal,
                     center,
-                    model.sprig_length_m * spread * rng.uniform(0.75, 1.1),
+                    model.sprig_length_m * min(spread, 2.2) * rng.uniform(0.75, 1.1),
                     rng.randrange(4),
                     min(1, (0.55 + 0.45 * depth) * rng.uniform(0.85, 1.12)),
                 )
@@ -180,15 +185,26 @@ def _shoots(model: ShrubModel, seed: str, foot: Vertex, height: float, branches,
     return sprigs
 
 
-def build_shrub(model: ShrubModel, seed: str, height_m: float, crown_m: float) -> list[Mesh]:
-    """Bois puis pousses, dont l'ensemble atteint la hauteur et la couronne demandées."""
+def build_shrub(
+    model: ShrubModel, seed: str, height_m: float, crown_m: float, budget: int
+) -> list[Mesh]:
+    """Bois puis pousses, dont l'ensemble atteint la hauteur et la couronne demandées.
+
+    `budget` : nombre de triangles visé.
+    """
+    budget = min(budget, MAX_TRIANGLES)
+    coarse = budget < COARSE_BELOW
+    card = model.card._replace(segments=1) if coarse else model.card
+    stem_count = max(6, round(model.stem_count * min(1, budget / COARSE_BELOW) ** 0.5))
+    model = model._replace(stem_count=stem_count)
 
     # Les pieds sont fixés avant tout ajustement : alléger le feuillage n'en ajoute pas.
     width_m = min(crown_m, model.max_width_ratio * height_m)
     feet = [(0.0, 0.0)]
     if crown_m > width_m:
         radius = (crown_m - width_m) / 2
-        spacing = max(0.46 * width_m, radius * sqrt(pi / MAX_FEET))
+        max_feet = min(MAX_FEET, max(5, budget // MIN_FOOT_TRIANGLES))
+        spacing = max(0.46 * width_m, radius * sqrt(pi / max_feet))
         feet = spots(radius, spacing, Random(f"{seed}/feet"))
 
     def plant(height: float, crown: float, spread: float) -> tuple[list[Branch], list[Sprig]]:
@@ -208,14 +224,18 @@ def build_shrub(model: ShrubModel, seed: str, height_m: float, crown_m: float) -
         share = min(1, max(0, (radius - 0.004) / 0.012))
         return radius, mix(model.twig_tint, model.stem_tint, share)
 
+    def wood(branches: list[Branch]) -> list[Branch]:
+        return simplified(branches) if coarse else branches
+
     def build(spread: float, height: float, crown: float) -> list[Mesh]:
         branches, sprigs = plant(height, crown, spread)
-        return [tubes(model.bark, branches, bark), cards(model.foliage, sprigs, model.card)]
+        return [tubes(model.bark, wood(branches), bark), cards(model.foliage, sprigs, card)]
 
     spread = 1.0
     while True:
-        meshes = fitted(partial(build, spread), height_m, crown_m)
-        triangles = sum(len(mesh.indices) for mesh in meshes) / 3
-        if triangles <= MAX_TRIANGLES or spread > 4:
-            return meshes
-        spread *= max(1.05, sqrt(triangles / MAX_TRIANGLES))
+        # Compter avant de construire : le jardin peut avoir des dizaines d'arbustes.
+        branches, sprigs = plant(height_m, crown_m, spread)
+        excess = triangle_count(wood(branches), sprigs, card) / budget
+        if excess <= 1 or spread > 4:
+            return fitted(partial(build, spread), height_m, crown_m)
+        spread *= max(1.05, sqrt(excess))
