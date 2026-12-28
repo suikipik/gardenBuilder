@@ -156,6 +156,17 @@ FOLIAGE: dict[str, Leaf | Needles | Blossoms | Catkins | Fruits | Litter] = {
     "viburnum_leaves.png": Leaf((78, 112, 52), 0.28, 0.28, 0.5, count=6, opposite=True, teeth=10),
     "azalea_leaves.png": Leaf((80, 122, 50), 0.27, 0.2, 0.55, count=14, veins=3),
     "osier_leaves.png": Leaf((112, 136, 78), 0.4, 0.045, 0.4, count=15, veins=0),
+    # Revers soyeux : le feuillage paraît argenté.
+    "white_willow_leaves.png": Leaf((158, 174, 146), 0.34, 0.07, 0.45, count=15, veins=0),
+    # Feuille en triangle.
+    "poplar_leaves.png": Leaf((92, 128, 52), 0.28, 0.42, 0.3, count=9, teeth=12),
+    "ash_leaves.png": Leaf(
+        (84, 122, 52), 0.5, 0.2, 0.45, count=3, opposite=True, leaflets=11, stem=(118, 116, 98)
+    ),
+    # Paires de petites feuilles, au bout de tiges vertes.
+    "mistletoe_leaves.png": Leaf(
+        (132, 146, 62), 0.22, 0.16, 0.6, count=7, opposite=True, veins=0, stem=(122, 134, 66)
+    ),
     "bamboo_leaves.png": Leaf(
         (112, 146, 62), 0.34, 0.08, 0.3, count=10, veins=0, stem=(128, 138, 70)
     ),
@@ -228,6 +239,9 @@ FALLEN_LEAF_M: dict[str, float] = {
     "dogwood_leaves": 0.07,
     "osier_leaves": 0.13,
     "grey_willow_leaves": 0.065,
+    "white_willow_leaves": 0.08,
+    "poplar_leaves": 0.08,
+    "ash_leaves": 0.07,
     "amelanchier_leaves": 0.05,
     "viburnum_leaves": 0.07,
     "bramble_leaves": 0.1,

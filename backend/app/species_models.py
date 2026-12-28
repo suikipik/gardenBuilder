@@ -38,6 +38,11 @@ def _rounded(share: float) -> float:
     return sqrt(max(0.04, 1 - ((share - 0.35) / 0.67) ** 2))
 
 
+def _tall(share: float) -> float:
+    """Couronne haute et ovale, la plus large à mi-hauteur."""
+    return sqrt(max(0.05, 1 - ((share - 0.45) / 0.57) ** 2))
+
+
 def _open(share: float) -> float:
     """Couronne évasée des petits fruitiers."""
     return 0.7 + 0.3 * share / 0.4 if share < 0.4 else 1 - 0.65 * (share - 0.4) / 0.6
@@ -97,6 +102,45 @@ TREE_MODELS: dict[str, TreeModel] = {
         sprig_spacing_m=0.2,
         trunk_tint=(1, 1, 0.98),
         base_tint=(0.85, 0.82, 0.78),
+    ),
+    # Grand et élancé, branches montantes ; le gui s'y installe.
+    "populus": _BROADLEAF._replace(
+        leaves=_foliage("poplar_leaves", 0.55),
+        crown_shape=_tall,
+        trunk_radius_ratio=0.011,
+        crown_base_ratio=0.22,
+        primary_count=32,
+        primary_angles_deg=(54, 24),
+        sprig_length_m=0.34,
+        sprig_rise=-0.15,
+        trunk_tint=(0.95, 0.93, 0.86),
+        mistletoe_from_m=12,
+    ),
+    # Couronne claire, écorce grise.
+    "fraxinus-excelsior": _BROADLEAF._replace(
+        leaves=_foliage("ash_leaves"),
+        crown_shape=_tall,
+        trunk_radius_ratio=0.012,
+        crown_base_ratio=0.25,
+        primary_count=22,
+        primary_angles_deg=(62, 28),
+        sprig_length_m=0.55,
+        sprig_spacing_m=0.18,
+        trunk_tint=(0.95, 0.97, 0.9),
+        base_tint=(0.75, 0.75, 0.68),
+        twig_tint=(0.55, 0.55, 0.48),
+    ),
+    # Feuillage argenté, rameaux souples et jaunâtres.
+    "salix-alba": _BROADLEAF._replace(
+        leaves=_foliage("white_willow_leaves", 0.6),
+        crown_base_ratio=0.15,
+        trunk_radius_ratio=0.015,
+        primary_count=28,
+        primary_angles_deg=(60, 28),
+        twig_droop_per_m=1.4,
+        sprig_length_m=0.4,
+        sprig_rise=-0.25,
+        twig_tint=(0.6, 0.5, 0.24),
     ),
     # Tronc brun rouge à bandes, branches montantes, feuilles pendantes.
     "prunus-avium": _FRUIT._replace(

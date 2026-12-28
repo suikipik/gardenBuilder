@@ -43,6 +43,7 @@ LEAF_FALLS: dict[str, Falling] = {
     "walnut_leaves": Falling("leaves", 0, 0.4, 1.2, 0.25, 0.7, 0.4, 0.3, 0.5),
     # Étroites, elles vrillent sur elles-mêmes.
     "osier_leaves": Falling("leaves", 0, 0.4, 1.1, 0.12, 0.8, 0.3, 1.8, 0.25),
+    "white_willow_leaves": Falling("leaves", 0, 0.4, 1, 0.12, 0.8, 0.35, 1.7, 0.25),
     "grey_willow_leaves": Falling("leaves", 0, 0.4, 1, 0.15, 0.8, 0.4, 1.5, 0.3),
 }
 # Pluie de pétales, un peu agrandis pour rester visibles.

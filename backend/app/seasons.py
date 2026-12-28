@@ -42,6 +42,10 @@ SEASONS: dict[str, Seasons] = {
     "lilac_leaves": Seasons((2.8, 3.8), (9.4, 10.4), (10.0, 11.2), "#a8a048"),
     "dogwood_leaves": Seasons((3.1, 4.2), (8.8, 10.0), (9.8, 11.1), "#a02c2c"),
     "osier_leaves": Seasons((2.9, 4.0), (9.4, 10.5), (10.0, 11.3), "#cdb448"),
+    "white_willow_leaves": Seasons((2.8, 3.9), (9.5, 10.6), (10.1, 11.5), "#c4b870"),
+    "poplar_leaves": Seasons((3.2, 4.3), (8.8, 10.0), (9.4, 10.9), "#d9b22e"),
+    # Tardif au printemps, il perd ses feuilles tôt, à peine jaunies.
+    "ash_leaves": Seasons((3.9, 5.0), (9.0, 9.9), (9.3, 10.5), "#b9ad4c"),
     "grey_willow_leaves": Seasons((2.8, 3.9), (9.4, 10.5), (10.0, 11.3), "#b8a446"),
     "amelanchier_leaves": Seasons((3.0, 4.0), (8.9, 9.9), (9.7, 10.9), "#d0552a"),
     "viburnum_leaves": Seasons((3.1, 4.2), (9.0, 10.2), (9.9, 11.2), "#9c3a34"),

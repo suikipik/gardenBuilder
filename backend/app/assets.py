@@ -10,7 +10,7 @@ from typing import Literal, NamedTuple
 
 from app.seasons import Blooming, Seasons
 
-ASSET_CATALOG_VERSION = "0.8.0"
+ASSET_CATALOG_VERSION = "0.9.0"
 SEGMENTS = 10
 
 Vertex = tuple[float, float, float]

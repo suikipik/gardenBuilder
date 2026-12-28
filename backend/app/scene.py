@@ -9,6 +9,7 @@ import struct
 from functools import cache
 from io import BytesIO
 from itertools import pairwise
+from math import cos, sin
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ from shapely.geometry.polygon import orient
 from app.assets import ASSETS, Material, Vertex, revolve
 from app.foliage import FOLIAGE, foliage_png
 from app.ground import Ground, Surface
+from app.grove import Stand, plant_groves
 from app.growth import Mesh, Youth
 from app.litter import Carpet, Site, fruit_carpet, leaf_carpet, petal_carpet
 from app.models import Parcel, PlantGrowth, RenderPlant, RenderSpec
@@ -35,18 +37,19 @@ from app.sprouting import (
     yearly_progress,
 )
 
-GENERATOR_VERSION = "0.10.0"
+GENERATOR_VERSION = "0.11.0"
 
-GROUND_COLOR = "#a9bd8c"
+# Teintes moyennes des sols en herbe ; le viewer y ajoute les brins et les saisons.
+GROUND_COLOR = "#8ba35f"
 # Abords de la parcelle, visibles seulement s'il y a un relief.
-SURROUNDINGS_COLOR = "#98a785"
+SURROUNDINGS_COLOR = "#869a62"
 WATER_COLOR = "#3f8fc4"
 ZONE_COLORS = {
     "terrace": "#c98a5b",
     "bed": "#8a5a44",
-    "lawn": "#6fae57",
+    "lawn": "#74a24c",
     "pond": WATER_COLOR,
-    "meadow": "#b9b86a",
+    "meadow": "#a0a858",
     "scrub": "#8f8557",
     "path": "#c9c4ae",
     "woodland": "#4d6b45",
@@ -63,6 +66,7 @@ _MEDIA_TYPES = {".jpg": "image/jpeg", ".png": "image/png"}
 
 _FLOAT, _UINT, _USHORT, _UBYTE = 5126, 5125, 5123, 5121
 _ARRAY_BUFFER, _ELEMENT_BUFFER = 34962, 34963
+_INSTANCING = "EXT_mesh_gpu_instancing"
 
 
 class UnknownAssetError(Exception):
@@ -106,6 +110,7 @@ class _Glb:
         self._channels: list[dict] = []
         self._samplers: list[dict] = []
         self._times: dict[tuple[int, Months], int] = {}
+        self._extensions: list[str] = []
 
     def _view(self, data: bytes, **view) -> int:
         self._views.append(
@@ -289,6 +294,21 @@ class _Glb:
     def add_node(self, name: str, mesh: int, **properties) -> None:
         self._nodes.append({"name": name, "mesh": mesh, **properties})
 
+    def add_instances(self, name: str, mesh: int, stands: list[Stand], **properties) -> None:
+        """Répète un maillage : la carte graphique dessine toutes ses copies d'un coup."""
+        turns = [stand.turn_rad / 2 for stand in stands]
+        attributes = {
+            "TRANSLATION": ("VEC3", [v for s in stands for v in s.foot]),
+            "ROTATION": ("VEC4", [v for turn in turns for v in (0, sin(turn), 0, cos(turn))]),
+            "SCALE": ("VEC3", [v for s in stands for v in (s.scale,) * 3]),
+        }
+        described = {
+            key: self._keys(values, kind, len(stands)) for key, (kind, values) in attributes.items()
+        }
+        self._extensions = [_INSTANCING]
+        extensions = {_INSTANCING: {"attributes": described}}
+        self.add_node(name, mesh, extensions=extensions, **properties)
+
     def animate(self, path: str, yearly: list[list[float]], growing: Months) -> None:
         """Anime le dernier nœud ajouté : `scale` ou `weights` (un poids par forme), par an.
 
@@ -416,6 +436,11 @@ class _Glb:
             "bufferViews": self._views,
             "buffers": [{"byteLength": len(self._binary)}],
         }
+        if self._extensions:
+            document |= {
+                "extensionsUsed": self._extensions,
+                "extensionsRequired": self._extensions,
+            }
         if self._channels:
             document["animations"] = [
                 {"name": "growth", "channels": self._channels, "samplers": self._samplers}
@@ -609,6 +634,17 @@ def _add_plant(
     glb.animate("scale", scales, EVERGREEN_GROWTH)
 
 
+def _add_groves(glb: _Glb, spec: RenderSpec, ground: Ground | None, dry: BaseGeometry) -> None:
+    """Décor des zones boisées. Sans `plant_id` : ces arbres ne sont pas dans l'inventaire."""
+
+    def height(x: float, y: float) -> float:
+        return ground.height(x, y) if ground else 0
+
+    for copies in plant_groves(spec.parcel, spec.plants, dry, height):
+        mesh = glb.add_textured_mesh(copies.name, copies.meshes)
+        glb.add_instances(copies.name, mesh, copies.stands, extras={"decor": "woodland"})
+
+
 def build_scene(spec: RenderSpec) -> bytes:
     glb = _Glb()
     terrain = spec.parcel.terrain
@@ -619,4 +655,5 @@ def build_scene(spec: RenderSpec) -> bytes:
     growths = spec.growth or (None,) * len(spec.plants)
     for plant, growth, budget in zip(spec.plants, growths, budgets(spec.plants), strict=True):
         _add_plant(glb, plant, growth, ground, dry, shared, budget)
+    _add_groves(glb, spec, ground, dry)
     return glb.to_bytes()

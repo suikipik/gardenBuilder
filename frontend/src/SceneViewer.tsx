@@ -29,6 +29,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { type Render, sceneUrl } from "./api";
 import { createFalls, type Falls } from "./falling";
 import { sunDirection } from "./geometry";
+import { createGrass, type Grass } from "./grass";
 import { phaseLabel, seasonLabel, yearLabel } from "./labels";
 import { Help } from "./layout";
 import {
@@ -40,7 +41,7 @@ import {
   showFlowers,
 } from "./seasons";
 import { useStored } from "./useStored";
-import { groundHeight, startWalk, type Walker } from "./walk";
+import { findGround, type GroundAt, startWalk, type Walker } from "./walk";
 import { WalkOverlay } from "./WalkOverlay";
 
 /** Hauteur minimale de la caméra au-dessus d'un relief. */
@@ -212,8 +213,10 @@ export default function SceneViewer({ render }: { render: Render }) {
 
     const foliages = new Map<Material, Foliage>();
     const flowers: Flowers[] = [];
-    /** Change feuillages, fleurs, fruits, tapis et ombres, sans redessiner. `year` part de 0. */
+    let grass: Grass | undefined;
+    /** Change herbe, feuillages, fleurs, fruits, tapis et ombres, sans redessiner. `year` part de 0. */
     function showMonth(value: number, year = 0) {
+      grass?.setMonth(value);
       for (const foliage of foliages.values()) foliage.setMonth(value, year);
       const shown = flowers.filter((one) => showFlowers(one, value, year));
       setBlooming(shown.some(({ blooming: { kind = "flowers" } }) => kind === "flowers"));
@@ -345,6 +348,8 @@ export default function SceneViewer({ render }: { render: Render }) {
           }
         }
       });
+      grass = createGrass(ground, anisotropy);
+      if (grass) scene.add(grass.tufts);
       falls = createFalls(garden, (copy, original) =>
         prepareMaterial(copy, anisotropy, foliages.get(original)),
       );
@@ -412,16 +417,20 @@ export default function SceneViewer({ render }: { render: Render }) {
         controls.update();
         draw();
       };
-      let heightAt: ReturnType<typeof groundHeight> | undefined;
+      let groundAt: GroundAt | undefined;
+      const follow = () => {
+        if (groundAt) grass?.follow(camera.position, groundAt);
+      };
       stroll.current = {
         start: () => {
           if (walker) return true;
-          heightAt ??= groundHeight(ground);
-          walker = startWalk(camera, renderer.domElement, render.spec, heightAt);
+          groundAt ??= findGround(ground);
+          walker = startWalk(camera, renderer.domElement, render.spec, groundAt);
           if (!walker) return false;
           controls.enabled = false;
           camera.near = Math.min(near, WALK_NEAR_M);
           walker.step(0);
+          follow();
           fit();
           let last: number | undefined;
           let shadowsAt = 0;
@@ -429,7 +438,10 @@ export default function SceneViewer({ render }: { render: Render }) {
             walkFrame = requestAnimationFrame(advance);
             const seconds = last === undefined ? 0 : Math.min(0.1, (now - last) / 1000);
             last = now;
-            if (walker?.step(seconds)) stale = true;
+            if (walker?.step(seconds)) {
+              follow();
+              stale = true;
+            }
             if (staleShadows && now - shadowsAt >= WALK_SHADOW_MS) {
               renderer.shadowMap.needsUpdate = true;
               staleShadows = false;
@@ -448,6 +460,7 @@ export default function SceneViewer({ render }: { render: Render }) {
           cancelAnimationFrame(walkFrame);
           walker.stop();
           walker = undefined;
+          grass?.hide();
           staleShadows = false;
           renderer.shadowMap.needsUpdate = true;
           controls.enabled = true;
@@ -527,6 +540,7 @@ export default function SceneViewer({ render }: { render: Render }) {
       player.current = undefined;
       setSeason.current = undefined;
       for (const foliage of foliages.values()) foliage.shadow.dispose();
+      grass?.dispose();
       observer.disconnect();
       controls.dispose();
       scene.traverse((object) => {
@@ -686,7 +700,8 @@ export default function SceneViewer({ render }: { render: Render }) {
       <Help>
         Glissez pour tourner, molette pour zoomer, clic droit pour déplacer. Les plantes
         détaillées ont l'aspect indicatif de leur espèce, les autres volumes sont schématiques ; positions,
-        hauteurs, couronnes et soleil sont ceux de la simulation. « Se promener » place vos yeux à
+        hauteurs, couronnes et soleil sont ceux de la simulation. L'herbe et les arbres des zones
+        « Boisement » sont un décor : la simulation les ignore. « Se promener » place vos yeux à
         1,60 m du sol, en plein écran.
       </Help>
     </>

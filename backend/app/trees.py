@@ -6,7 +6,7 @@ Changer un paramètre ou une forme impose d'incrémenter `ASSET_CATALOG_VERSION`
 """
 
 from collections.abc import Callable
-from math import cos, hypot, inf, pi, radians, sin, sqrt
+from math import acos, cos, hypot, inf, pi, radians, sin, sqrt
 from random import Random
 from typing import NamedTuple
 
@@ -48,6 +48,18 @@ MAX_SPRIGS = 7000
 MAX_SPREAD = 4
 MIN_HEIGHT_M = 2
 
+# Vert toute l'année, donc sans calendrier.
+MISTLETOE = Material(
+    name="mistletoe",
+    color_image="mistletoe_leaves.png",
+    roughness=0.7,
+    alpha_cutoff=0.4,
+    double_sided=True,
+)
+MISTLETOE_CARD = CardShape(image_half_width=0.45, half_width=0.45, segments=1)
+# Pousses d'une boule, réparties sur une sphère.
+MISTLETOE_SHOOTS = 22
+
 
 def _birch_crown(share: float) -> float:
     """Largeur relative de la couronne, de sa base (0) à la cime (1)."""
@@ -85,6 +97,8 @@ class TreeModel(NamedTuple):
     sprig_rise: float = -0.35
     card: CardShape = CardShape()
     flowers: Flowering | None = None
+    # Hauteur à partir de laquelle l'arbre porte des boules de gui ; aucune sans valeur.
+    mistletoe_from_m: float | None = None
 
 
 BIRCH = TreeModel(
@@ -284,6 +298,40 @@ def _sprigs(
     return sprigs
 
 
+def _mistletoe(seed: str, branches: list[Branch], height: float) -> list[Sprig]:
+    """Boules de gui sur les branches hautes. Chacune tient à la branche en son centre."""
+    rng = Random(f"{seed}/mistletoe")
+    places = [
+        (branch, share)
+        for branch in branches
+        if not branch.leafy and branch.path != "trunk" and not branch.path.startswith("y")
+        for share in (0.45, 0.75)
+        if along_at(branch.points, share)[0][1] > 0.5 * height
+    ]
+    sprigs = []
+    for branch, share in rng.sample(places, min(len(places), rng.randint(6, 10))):
+        origin, _ = along_at(branch.points, share)
+        radius = rng.uniform(0.3, 0.55)
+        for index in range(MISTLETOE_SHOOTS):
+            up = 1 - (2 * index + 1) / MISTLETOE_SHOOTS
+            direction = direction_at(index * GOLDEN_ANGLE, acos(up))
+            jitter = direction_at(rng.uniform(0, 2 * pi), rng.uniform(0, pi))
+            sprigs.append(
+                Sprig(
+                    origin,
+                    direction,
+                    perpendicular(direction, jitter),
+                    origin,
+                    radius * rng.uniform(0.85, 1.1),
+                    rng.randrange(4),
+                    0.8 + 0.2 * up,
+                    branch.path,
+                    share,
+                )
+            )
+    return sprigs
+
+
 def build_tree(
     model: TreeModel, seed: str, height_m: float, crown_diameter_m: float, budget: int
 ) -> list[Mesh]:
@@ -356,10 +404,14 @@ def grow_tree(
             tint = mix(tint, model.base_tint, min(1, foot * 1.1))
         return radius, tint
 
+    # Après l'ajustement : le gui ne compte pas dans les dimensions de l'arbre.
+    infested = model.mistletoe_from_m is not None and height_m >= model.mistletoe_from_m
+    balls = _mistletoe(seed, branches, height_m) if infested else []
     branches = wood(branches)
     meshes = [
         tubes(model.bark, branches, bark),
         cards(model.leaves, sprigs, card),
         *blossoms(model.flowers, height_m, sprigs, budget),
+        *([cards(MISTLETOE, balls, MISTLETOE_CARD)] if balls else []),
     ]
     return GrowingTree(meshes, branches, _crown(model))

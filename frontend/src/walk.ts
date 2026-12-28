@@ -14,10 +14,11 @@ const MAX_PITCH = 1.45;
 /** Cases du sol, par côté, pour trouver vite le triangle sous les pieds. */
 const CELLS = 64;
 
-type HeightAt = (x: number, z: number) => number | undefined;
+/** Hauteur du sol et surface qui l'affiche ; rien hors de ses limites. */
+export type GroundAt = (x: number, z: number) => { height: number; surface: Mesh } | undefined;
 
-/** Hauteur du sol affiché ; rien hors de ses limites. */
-export function groundHeight(ground: Object3D[]): HeightAt {
+/** Cherche le sol affiché en un point. */
+export function findGround(ground: Object3D[]): GroundAt {
   const box = new Box3();
   for (const surface of ground) box.expandByObject(surface);
   const width = Math.max(box.max.x - box.min.x, 1e-6) / CELLS;
@@ -26,6 +27,7 @@ export function groundHeight(ground: Object3D[]): HeightAt {
   const row = (z: number) => Math.min(CELLS - 1, Math.max(0, Math.floor((z - box.min.z) / depth)));
   // Chaque triangle, en neuf nombres, et les triangles qui touchent chaque case.
   const triangles: number[] = [];
+  const owners: Mesh[] = [];
   const cells: number[][] = Array.from({ length: CELLS * CELLS }, () => []);
   const corner = new Vector3();
   for (const surface of ground as Mesh[]) {
@@ -34,6 +36,7 @@ export function groundHeight(ground: Object3D[]): HeightAt {
     const count = index?.count ?? position.count;
     for (let first = 0; first + 2 < count; first += 3) {
       const start = triangles.length;
+      owners.push(surface);
       for (let n = first; n < first + 3; n++) {
         corner.fromBufferAttribute(position, index ? index.getX(n) : n);
         corner.applyMatrix4(surface.matrixWorld);
@@ -50,7 +53,7 @@ export function groundHeight(ground: Object3D[]): HeightAt {
   }
   return (x, z) => {
     if (x < box.min.x || x > box.max.x || z < box.min.z || z > box.max.z) return;
-    let height: number | undefined;
+    let found: ReturnType<GroundAt>;
     for (const start of cells[row(z) * CELLS + column(x)]!) {
       const [ax, ay, az, bx, by, bz, cx, cy, cz] = triangles.slice(start, start + 9) as [
         number, number, number, number, number, number, number, number, number,
@@ -62,14 +65,15 @@ export function groundHeight(ground: Object3D[]): HeightAt {
       const c = 1 - a - b;
       // Marge minime : on ne bute pas sur la limite entre deux triangles.
       if (Math.min(a, b, c) < -1e-4) continue;
-      height = Math.max(height ?? -Infinity, a * ay + b * by + c * cy);
+      const height = a * ay + b * by + c * cy;
+      if (!found || height > found.height) found = { height, surface: owners[start / 9]! };
     }
-    return height;
+    return found;
   };
 }
 
 /** Départ : au plus près du centre de la parcelle, hors de l'eau et si possible des plantes. */
-function startingPoint({ parcel, plants }: Render["spec"], heightAt: HeightAt): Point | undefined {
+function startingPoint({ parcel, plants }: Render["spec"], groundAt: GroundAt): Point | undefined {
   const xs = parcel.boundary.map(([x]) => x);
   const ys = parcel.boundary.map(([, y]) => y);
   const [left, right, low, high] = [
@@ -83,7 +87,7 @@ function startingPoint({ parcel, plants }: Render["spec"], heightAt: HeightAt): 
   for (let i = 0; i <= steps; i++) {
     for (let j = 0; j <= steps; j++) {
       const point: Point = [left + ((right - left) * i) / steps, low + ((high - low) * j) / steps];
-      if (!contains(parcel.boundary, point) || heightAt(point[0], -point[1]) === undefined) continue;
+      if (!contains(parcel.boundary, point) || !groundAt(point[0], -point[1])) continue;
       if (ponds.some(({ polygon }) => contains(polygon, point))) continue;
       const hidden = plants.some(
         (plant) => distance(plant.position_m, point) < plant.crown_diameter_m / 2 + 1,
@@ -120,9 +124,9 @@ export function startWalk(
   camera: PerspectiveCamera,
   canvas: HTMLCanvasElement,
   spec: Render["spec"],
-  heightAt: HeightAt,
+  groundAt: GroundAt,
 ): Walker | undefined {
-  const start = startingPoint(spec, heightAt);
+  const start = startingPoint(spec, groundAt);
   if (!start) return;
   let x = start[0];
   let z = -start[1];
@@ -197,7 +201,7 @@ export function startWalk(
         const dz = (-right * Math.sin(yaw) - ahead * Math.cos(yaw)) * stride;
         // Au bord du terrain, on longe la limite au lieu de s'arrêter net.
         const next = [[x + dx, z + dz], [x + dx, z], [x, z + dz]].find(
-          ([nextX, nextZ]) => heightAt(nextX!, nextZ!) !== undefined,
+          ([nextX, nextZ]) => groundAt(nextX!, nextZ!),
         );
         if (next) {
           [x, z] = next as [number, number];
@@ -206,7 +210,7 @@ export function startWalk(
       }
       if (!changed) return false;
       changed = false;
-      camera.position.set(x, (heightAt(x, z) ?? 0) + EYE_M, z);
+      camera.position.set(x, (groundAt(x, z)?.height ?? 0) + EYE_M, z);
       camera.rotation.set(pitch, yaw, 0, "YXZ");
       return true;
     },

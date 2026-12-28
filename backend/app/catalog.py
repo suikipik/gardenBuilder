@@ -55,6 +55,11 @@ CATALOG = [
         "alnus-glutinosa", "Aulne glutineux", "Alnus glutinosa", "tree", (8, 4), (20, 8), 0.05
     ),
     _species("salix-alba", "Saule blanc", "Salix alba", "tree", (9, 6), (20, 14), 0.06),
+    # Le plus souvent des hybrides cultivés : le nom latin s'arrête au genre.
+    _species("populus", "Peuplier", "Populus", "tree", (15, 7), (30, 14), 0.07),
+    _species(
+        "fraxinus-excelsior", "Frêne élevé", "Fraxinus excelsior", "tree", (8, 4.5), (28, 15), 0.04
+    ),
     _species("prunus-domestica", "Prunier", "Prunus domestica", "tree", (3, 2.5), (6, 5), 0.08),
     _species(
         "prunus-domestica-syriaca",
