@@ -10,13 +10,13 @@ from math import sqrt
 
 from app.bamboo import build_bamboo
 from app.catalog import SPECIES
-from app.conifers import build_conifer
+from app.conifers import build_conifer, grow_conifer
 from app.covers import build_bracken, build_bramble, build_rush
-from app.growth import FULL_BUDGET, Mesh
+from app.growth import FULL_BUDGET, GrowingTree, Mesh, Youth
 from app.models import RenderPlant
 from app.shrubs import build_shrub
 from app.species_models import CONIFER_MODELS, SHRUB_MODELS, TREE_MODELS
-from app.trees import build_tree
+from app.trees import build_tree, grow_tree
 
 
 def _key(species_id: str) -> str:
@@ -32,6 +32,12 @@ DETAILED: dict[str, Callable[[str, float, float, int], list[Mesh]]] = {
     "juncus-effusus-01": build_rush,
     "pteridium-aquilinum-01": build_bracken,
     "rubus-fruticosus-01": build_bramble,
+}
+
+# Arbres qui poussent par leurs extrémités dans une scène animée. Les autres plantes s'étirent.
+GROWING: dict[str, Callable[[str, float, float, int, Youth], GrowingTree]] = {
+    **{_key(id): partial(grow_tree, model) for id, model in TREE_MODELS.items()},
+    **{_key(id): partial(grow_conifer, model) for id, model in CONIFER_MODELS.items()},
 }
 
 # Modèles au tronc vertical, même sur une pente. Les autres plantes épousent le sol.

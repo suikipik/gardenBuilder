@@ -6,7 +6,7 @@ Changer un paramètre ou une forme impose d'incrémenter `ASSET_CATALOG_VERSION`
 """
 
 from collections.abc import Callable
-from math import cos, hypot, pi, radians, sin, sqrt
+from math import cos, hypot, inf, pi, radians, sin, sqrt
 from random import Random
 from typing import NamedTuple
 
@@ -16,10 +16,14 @@ from app.growth import (
     GOLDEN_ANGLE,
     Branch,
     CardShape,
+    Crown,
+    GrowingTree,
     Mesh,
     Sprig,
+    Youth,
     add,
     along_at,
+    brief_branches,
     cards,
     cross,
     direction_at,
@@ -31,6 +35,7 @@ from app.growth import (
     scaled,
     shares,
     simplified,
+    stretched,
     triangle_count,
     tubes,
     unit,
@@ -109,10 +114,23 @@ BIRCH = TreeModel(
 )
 
 
+def _crown(model: TreeModel) -> Crown:
+    return Crown(model.crown_base_ratio, 0.97, model.crown_shape)
+
+
 def _skeleton(
-    model: TreeModel, seed: str, height: float, crown: float, primaries: int, spread: float
+    model: TreeModel,
+    seed: str,
+    height: float,
+    crown: float,
+    primaries: int,
+    spread: float,
+    young: Youth | None = None,
 ) -> list[Branch]:
-    """`spread` élargit l'espacement des rameaux des très grands arbres."""
+    """`spread` élargit l'espacement des rameaux des très grands arbres.
+
+    `young` ajoute, à la suite, les branches provisoires de l'arbre plus jeune.
+    """
     rng = Random(f"{seed}/trunk")
     trunk_radius = model.trunk_radius_ratio * height
     phase, sway = rng.uniform(0, 2 * pi), 0.006 * height
@@ -126,7 +144,10 @@ def _skeleton(
     ]
     branches = [Branch("trunk", trunk, trunk_radius, 0.004, 14, False)]
 
-    def twigs(parent: Branch, start: float) -> None:
+    def raised(line: list[Vertex], floor: float) -> list[Vertex]:
+        return [(x, max(y, floor), z) for x, y, z in line]
+
+    def twigs(parent: Branch, start: float, floor: float) -> None:
         points = parent.points
         length = (len(points) - 1) * sqrt(dot(d := add(points[1], points[0], -1), d))
         count = max(2, round(length * (1 - start) / (model.twig_spacing_m * spread)))
@@ -147,17 +168,18 @@ def _skeleton(
                 0.05,
                 rng,
             )
-            branches.append(Branch(path, line, 0.004, 0.0015, 3, True))
+            line = raised(line, floor)
+            branches.append(Branch(path, line, 0.004, 0.0015, 3, True, parent.path, share))
 
-    for index in range(primaries):
-        path = f"p{index}"
+    def limb(path: str, index: int, rank: float, level: float, brief_reach: float = 0) -> None:
+        """Branche partant du tronc, avec ses ramifications."""
         rng = Random(f"{seed}/{path}")
-        rank = ((index + 0.5) / primaries) ** 0.9
-        level = model.crown_base_ratio + (0.97 - model.crown_base_ratio) * rank
         origin, _ = along_at(trunk, level)
+        # Une branche provisoire part de très bas : elle ne doit pas retomber au ras du sol.
+        floor = 0.6 * origin[1] if brief_reach else -inf
         low, high = model.primary_angles_deg
         tilt = radians(low + (high - low) * rank + rng.uniform(-7, 7))
-        reach = crown / 2 * model.crown_shape(rank) * rng.uniform(0.82, 1.05)
+        reach = crown / 2 * (brief_reach or model.crown_shape(rank)) * rng.uniform(0.82, 1.05)
         length = max(0.25, reach / sin(tilt) * 0.95)
         azimuth = index * GOLDEN_ANGLE + rng.uniform(-0.35, 0.35)
         # Dressée à la base, une branche souple s'arque au bout sous son poids.
@@ -171,8 +193,9 @@ def _skeleton(
             0.035,
             rng,
         )
+        line = raised(line, floor)
         radius = min(0.4 * trunk_radius * (1 - level) + 0.006, 0.02 * length + 0.004)
-        primary = Branch(path, line, radius, 0.004, 6, False)
+        primary = Branch(path, line, radius, 0.004, 6, False, "trunk", level, brief_reach)
         branches.append(primary)
         count = max(2, round(length * 0.8 / (model.secondary_spacing_m * spread)))
         for child, share in enumerate(shares(count, 0.2)):
@@ -192,10 +215,21 @@ def _skeleton(
                 0.05,
                 rng,
             )
-            secondary = Branch(child_path, points, radius * 0.4 * (1.2 - share), 0.003, 4, False)
+            points = raised(points, floor)
+            child_radius = radius * 0.4 * (1.2 - share)
+            secondary = Branch(child_path, points, child_radius, 0.003, 4, False, path, share)
             branches.append(secondary)
-            twigs(secondary, 0.25)
-        twigs(primary, 0.55)
+            twigs(secondary, 0.25, floor)
+        twigs(primary, 0.55, floor)
+
+    for index in range(primaries):
+        rank = ((index + 0.5) / primaries) ** 0.9
+        level = model.crown_base_ratio + (0.97 - model.crown_base_ratio) * rank
+        limb(f"p{index}", index, rank, level)
+    if young:
+        spacing = (0.97 - model.crown_base_ratio) / primaries
+        for index, (level, reach) in enumerate(brief_branches(young, _crown(model), spacing)):
+            limb(f"y{index}", index, 0.3, level, reach)
     return branches
 
 
@@ -239,16 +273,11 @@ def _sprigs(
                     leafy_length * rng.uniform(0.8, 1.15),
                     rng.randrange(4),
                     min(1, light),
+                    branch.path,
+                    (index + 1) / count,
                 )
             )
     return sprigs
-
-
-def _scaled(branches: list[Branch], across: float, up: float) -> list[Branch]:
-    return [
-        b._replace(points=[(x * across, y * up, z * across) for x, y, z in b.points])
-        for b in branches
-    ]
 
 
 def build_tree(
@@ -258,13 +287,26 @@ def build_tree(
 
     `budget` : nombre de triangles visé.
     """
+    return grow_tree(model, seed, height_m, crown_diameter_m, budget, None).meshes
+
+
+def grow_tree(
+    model: TreeModel,
+    seed: str,
+    height_m: float,
+    crown_diameter_m: float,
+    budget: int,
+    young: Youth | None,
+) -> GrowingTree:
+    """Même arbre, avec ce qu'il faut pour le faire pousser depuis la taille `young`."""
     if height_m < MIN_HEIGHT_M:
         # Un semis est la réduction d'un jeune arbre, sinon ses feuilles dépasseraient sa couronne.
         scale = height_m / MIN_HEIGHT_M
-        return [
-            scaled(mesh, scale, scale)
-            for mesh in build_tree(model, seed, MIN_HEIGHT_M, crown_diameter_m / scale, budget)
-        ]
+        tree = grow_tree(model, seed, MIN_HEIGHT_M, crown_diameter_m / scale, budget, young)
+        return tree._replace(
+            meshes=[scaled(mesh, scale, scale) for mesh in tree.meshes],
+            branches=stretched(tree.branches, scale, scale),
+        )
     size = height_m, crown_diameter_m
     coarse = budget < COARSE_BELOW
     card = model.card._replace(segments=1) if coarse else model.card
@@ -285,11 +327,18 @@ def build_tree(
     across = up = 1.0
     # Les feuilles dépassent des rameaux sans changer de taille : on ajuste par approches.
     for _ in range(5):
-        branches = _scaled(base, across, up)
+        stretch = across, up
+        branches = stretched(base, *stretch)
         sprigs = _sprigs(model, seed, branches, *size, spread)
         height, crown = extent(branches, sprigs)
         across *= crown_diameter_m / crown
         up *= height_m / height
+    if young:
+        # Les branches provisoires ne comptent pas dans les dimensions finales.
+        brief = _skeleton(model, seed, *size, primaries, spread, young)[len(base) :]
+        brief = stretched(brief, *stretch)
+        branches += brief
+        sprigs += _sprigs(model, seed, brief, *size, spread)
 
     def bark(branch: Branch, point: Vertex, radius: float) -> tuple[float, Vertex]:
         # Les rameaux fins sont bruns, l'écorce blanche vient avec l'épaisseur.
@@ -301,4 +350,6 @@ def build_tree(
             tint = mix(tint, model.base_tint, min(1, foot * 1.1))
         return radius, tint
 
-    return [tubes(model.bark, wood(branches), bark), cards(model.leaves, sprigs, card)]
+    branches = wood(branches)
+    meshes = [tubes(model.bark, branches, bark), cards(model.leaves, sprigs, card)]
+    return GrowingTree(meshes, branches, _crown(model))

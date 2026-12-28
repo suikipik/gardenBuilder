@@ -17,12 +17,12 @@ from shapely.geometry.polygon import orient
 from app.assets import ASSETS, Material, Vertex, revolve
 from app.foliage import FOLIAGE, foliage_png
 from app.ground import Ground, Surface
-from app.growth import Mesh
+from app.growth import Mesh, Youth
 from app.models import PlantGrowth, RenderPlant, RenderSpec
-from app.plants import DETAILED, TREES, budgets
-from app.sprouting import today, yearly_progress
+from app.plants import DETAILED, GROWING, TREES, budgets
+from app.sprouting import form_weights, form_years, today, tree_forms, yearly_progress
 
-GENERATOR_VERSION = "0.5.0"
+GENERATOR_VERSION = "0.6.0"
 
 GROUND_COLOR = "#a9bd8c"
 # Abords de la parcelle, visibles seulement s'il y a un relief.
@@ -121,13 +121,17 @@ class _Glb:
     def _material(self, material: str | Material) -> int:
         return self._materials.setdefault(material, len(self._materials))
 
-    def _grown(self, before: list[Vertex], after: list[Vertex]) -> dict:
-        """Cible de déformation : ce qui sépare la forme d'aujourd'hui de la dernière."""
-        moves = np.array(after, dtype=float) - np.array(before, dtype=float)
-        return {"targets": [{"POSITION": self._positions(moves.tolist())}]}
+    def _grown(self, before: list[Vertex], later: list[list[Vertex]]) -> dict:
+        """Cibles de déformation : ce qui sépare la forme d'aujourd'hui de chacune des suivantes."""
+        targets = []
+        for after in later:
+            moves = np.array(after, dtype=float) - np.array(before, dtype=float)
+            targets.append({"POSITION": self._positions(moves.tolist())})
+        return {"targets": targets}
 
     def _add_primitives(self, name: str, primitives: list[dict]) -> int:
-        weights = {"weights": [0]} if any("targets" in p for p in primitives) else {}
+        targets = max(len(primitive.get("targets", ())) for primitive in primitives)
+        weights = {"weights": [0] * targets} if targets else {}
         self._meshes.append({"name": name, "primitives": primitives, **weights})
         return len(self._meshes) - 1
 
@@ -135,9 +139,9 @@ class _Glb:
         self,
         name: str,
         parts: list[tuple[str, list[Vertex], list[int]]],
-        grown: list[list[Vertex]] | None = None,
+        grown: list[list[list[Vertex]]] | None = None,
     ) -> int:
-        """`grown` : sommets de chaque partie en fin de croissance, si elle est animée."""
+        """`grown` : si la plante est animée, ses formes suivantes, chacune partie par partie."""
         primitives = []
         for index, (color, vertices, indices) in enumerate(parts):
             # Sans normales, glTF impose un rendu à facettes : l'aspect low-poly voulu.
@@ -146,7 +150,7 @@ class _Glb:
                     "attributes": {"POSITION": self._positions(vertices)},
                     "indices": self._indices(indices),
                     "material": self._material(color),
-                    **(self._grown(vertices, grown[index]) if grown else {}),
+                    **(self._grown(vertices, [form[index] for form in grown]) if grown else {}),
                 }
             )
         return self._add_primitives(name, primitives)
@@ -180,8 +184,9 @@ class _Glb:
         return len(self._meshes) - 1
 
     def add_textured_mesh(
-        self, name: str, parts: list[Mesh], grown: list[list[Vertex]] | None = None
+        self, name: str, parts: list[Mesh], grown: list[list[list[Vertex]]] | None = None
     ) -> int:
+        """`grown` : comme pour `add_mesh`."""
         primitives = []
         for index, part in enumerate(parts):
             count = len(part.positions)
@@ -222,7 +227,11 @@ class _Glb:
                     "attributes": attributes,
                     "indices": self._indices(part.indices, short=count < 65_535),
                     "material": self._material(part.material),
-                    **(self._grown(part.positions, grown[index]) if grown else {}),
+                    **(
+                        self._grown(part.positions, [form[index] for form in grown])
+                        if grown
+                        else {}
+                    ),
                 }
             )
         return self._add_primitives(name, primitives)
@@ -231,13 +240,15 @@ class _Glb:
         self._nodes.append({"name": name, "mesh": mesh, **properties})
 
     def animate(self, path: str, yearly: list[list[float]]) -> None:
-        """Anime le dernier nœud ajouté : `scale` ou `weights`, une valeur par an."""
+        """Anime le dernier nœud ajouté : `scale` ou `weights` (un poids par forme), par an."""
         years = len(yearly)
         if years not in self._times:
             times = [float(year * SECONDS_PER_YEAR) for year in range(years)]
             self._times[years] = self._keys(times, "SCALAR", years, min=[0], max=[times[-1]])
-        kind = "SCALAR" if path == "weights" else "VEC3"
-        output = self._keys([value for key in yearly for value in key], kind, years)
+        values = [value for key in yearly for value in key]
+        # glTF range les poids à la suite, un par un ; une échelle est un vecteur par an.
+        kind, count = ("SCALAR", len(values)) if path == "weights" else ("VEC3", years)
+        output = self._keys(values, kind, count)
         self._channels.append(
             {
                 "sampler": len(self._samplers),
@@ -407,6 +418,16 @@ def _add_plant(
         if progress:
             glb.animate("weights", [[share] for share in progress])
 
+    if key in GROWING and progress:
+        heights, crowns = growth.height_m, growth.crown_diameter_m
+        young = Youth(heights[0] / heights[-1], crowns[0] / crowns[-1])
+        tree = GROWING[key](plant.plant_id, height, crown, budget, young)
+        years = form_years(growth)
+        first, *later = tree_forms(tree, [(heights[year], crowns[year]) for year in years])
+        shown = [part._replace(positions=p) for part, p in zip(tree.meshes, first, strict=True)]
+        glb.add_node(name, glb.add_textured_mesh(key, shown, later), **placement)
+        glb.animate("weights", form_weights(progress, years))
+        return
     if key in DETAILED:
         # Construite à sa taille : ni les feuilles ni l'écorce ne sont étirées.
         parts = DETAILED[key](plant.plant_id, height, crown, budget)
@@ -416,7 +437,7 @@ def _add_plant(
             young = today(key, parts, growth.height_m[0], growth.crown_diameter_m[0])
             first = [settle(points) for points in young]
         shown = [part._replace(positions=p) for part, p in zip(parts, first, strict=True)]
-        add(glb.add_textured_mesh(key, shown, last if progress else None))
+        add(glb.add_textured_mesh(key, shown, [last] if progress else None))
         return
     if key not in ASSETS:
         raise UnknownAssetError(f"Modèle 3D absent du catalogue : {key}.")
@@ -432,7 +453,7 @@ def _add_plant(
         last = sized(height, crown)
         first = sized(growth.height_m[0], growth.crown_diameter_m[0]) if progress else last
         shown = [(c, points, i) for (c, _, i), points in zip(shapes, first, strict=True)]
-        add(glb.add_mesh(key, shown, last if progress else None))
+        add(glb.add_mesh(key, shown, [last] if progress else None))
         return
     if key not in shared:
         shared[key] = glb.add_mesh(key, shapes)

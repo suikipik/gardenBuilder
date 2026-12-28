@@ -15,6 +15,18 @@ Ce qui diffère de la proposition :
 - la forme de base est celle d'aujourd'hui, et la cible celle de T+10 ;
 - une partie des feuilles naît peu à peu depuis leur branche : avec toutes ses feuilles dès le départ, un bouleau de 1 m formait une boule opaque.
 
+### Pousse par les extrémités (générateur 0.6.0)
+
+Les arbres feuillus et les conifères détaillés ne s'étirent plus :
+
+- le tronc s'allonge par la cime, une branche sort quand la cime dépasse son départ, puis s'allonge par le bout sans monter ;
+- des branches basses provisoires garnissent le jeune arbre, puis dépérissent en commençant par les plus basses. À la fin, le tronc est nu jusqu'à la base de couronne de l'espèce ;
+- le GLB porte cinq formes (0, 2, 4, 7 et 10 ans), ou trois (0, 4 et 10 ans) si la hauteur augmente de moins de moitié. Entre deux formes, les sommets vont en ligne droite.
+
+Les rameaux feuillés, renouvelés chaque année, glissent avec le bout de leur branche. Les arbustes et les plantes basses gardent l'étirement décrit plus bas.
+
+**Pas encore essayé** : aspect, écart de taille entre deux formes (5 % au plus), poids du fichier, durée de génération et fluidité. Le tableau ci-dessus date d'avant ce changement.
+
 Limite : à l'année 0, une plante détaillée n'est pas identique à sa scène fixe d'aujourd'hui, car elle a les rameaux de T+10. Ses dimensions, elles, sont les mêmes.
 
 ---

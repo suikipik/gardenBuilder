@@ -202,11 +202,12 @@ export default function SceneViewer({ render }: { render: Render }) {
       const focus = new Box3();
       garden.traverse((object) => {
         if (object.userData.plant_id) {
-          found.set(object.userData.plant_id, new Box3().setFromObject(object));
+          // Une plante animée a plusieurs formes : on mesure celle qui est affichée, l'adulte.
+          const box = new Box3().setFromObject(object, Boolean(growth));
+          found.set(object.userData.plant_id, box);
+          focus.union(box);
         }
-        if (object.userData.plant_id || object.userData.kind === "ground") {
-          focus.expandByObject(object);
-        }
+        if (object.userData.kind === "ground") focus.expandByObject(object);
         if (object instanceof Mesh) {
           object.receiveShadow = true;
           const isGround = Boolean(object.userData.kind ?? object.parent?.userData.kind);

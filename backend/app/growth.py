@@ -28,6 +28,8 @@ class Mesh(NamedTuple):
     indices: list[int]
     # Point de la branche ou attache de la feuille dont dépend chaque sommet.
     anchors: list[Vertex]
+    # Branche de chaque sommet, et sa place le long d'elle, de 0 à 1.
+    places: list[tuple[str, float]]
 
 
 class Branch(NamedTuple):
@@ -38,6 +40,12 @@ class Branch(NamedTuple):
     segments: int
     # Porte directement des feuilles.
     leafy: bool
+    # Branche qui la porte, et place du départ le long d'elle, de 0 à 1.
+    parent: str = ""
+    start: float = 0
+    # Branche provisoire d'un jeune arbre : sa plus grande portée, en part du rayon final de la
+    # couronne. Nulle pour une branche qui dure.
+    brief_reach: float = 0
 
 
 class Sprig(NamedTuple):
@@ -50,6 +58,9 @@ class Sprig(NamedTuple):
     length: float
     tile: int
     light: float
+    # Branche qui le porte, et sa place le long d'elle.
+    path: str = ""
+    place: float = 0
 
 
 class CardShape(NamedTuple):
@@ -172,7 +183,7 @@ def tubes(
     bark: Callable[[Branch, Vertex, float], tuple[float, Vertex]],
 ) -> Mesh:
     """`bark` donne le rayon et la teinte en un point, selon la branche, le point et le rayon."""
-    mesh = Mesh(material, [], [], [], [], [], [])
+    mesh = Mesh(material, [], [], [], [], [], [], [])
     for branch in branches:
         points, count = branch.points, branch.segments
         side = (1.0, 0.0, 0.0)
@@ -197,6 +208,7 @@ def tubes(
                 )
                 mesh.positions.append(add(point, normal, radius))
                 mesh.anchors.append(point)
+                mesh.places.append((branch.path, share))
                 mesh.normals.append(normal)
                 # Proportions de la texture conservées autour de la branche.
                 mesh.uvs.append((step / count, travelled / (2 * pi * branch.base_radius)))
@@ -210,7 +222,7 @@ def tubes(
 
 
 def cards(material: Material, sprigs: list[Sprig], shape: CardShape) -> Mesh:
-    mesh = Mesh(material, [], [], [], [], [], [])
+    mesh = Mesh(material, [], [], [], [], [], [], [])
     for sprig in sprigs:
         first = len(mesh.positions)
         across = cross(sprig.direction, sprig.normal)
@@ -229,6 +241,7 @@ def cards(material: Material, sprigs: list[Sprig], shape: CardShape) -> Mesh:
                 facing = add(sprig.normal, across, 0.4 * column)
                 mesh.positions.append(position)
                 mesh.anchors.append(sprig.origin)
+                mesh.places.append((sprig.path, sprig.place))
                 mesh.normals.append(unit(add(outward, facing, 0.8)))
                 u = left + (0.5 + column * shape.image_half_width) / shape.columns
                 mesh.uvs.append((u, top + down * shape.image_length / shape.rows))
@@ -260,15 +273,97 @@ def scaled(mesh: Mesh, across: float, up: float) -> Mesh:
     return mesh._replace(positions=stretch(mesh.positions), anchors=stretch(mesh.anchors))
 
 
-def fitted(
+def stretched(branches: list[Branch], across: float, up: float) -> list[Branch]:
+    return [
+        b._replace(points=[(x * across, y * up, z * across) for x, y, z in b.points])
+        for b in branches
+    ]
+
+
+def fitting(
     build: Callable[[float, float], list[Mesh]], height_m: float, crown_diameter_m: float
-) -> list[Mesh]:
-    """Ajuste une plante à ses dimensions : presque tout par sa forme, le reste par échelle."""
+) -> tuple[list[Mesh], tuple[float, float], tuple[float, float]]:
+    """Plante presque ajustée à ses dimensions, taille demandée à `build`, puis échelle restante."""
     height, crown = height_m, crown_diameter_m
     for _ in range(3):
-        meshes = build(height, crown)
+        size = height, crown
+        meshes = build(*size)
         xs, ys, zs = zip(*(p for mesh in meshes for p in mesh.positions), strict=True)
         up = height_m / max(ys)
         across = 2 * crown_diameter_m / (max(xs) - min(xs) + max(zs) - min(zs))
         height, crown = height * up, crown * across
+    return meshes, size, (across, up)
+
+
+def fitted(
+    build: Callable[[float, float], list[Mesh]], height_m: float, crown_diameter_m: float
+) -> list[Mesh]:
+    """Ajuste une plante à ses dimensions : presque tout par sa forme, le reste par échelle."""
+    meshes, _, (across, up) = fitting(build, height_m, crown_diameter_m)
     return [scaled(mesh, across, up) for mesh in meshes]
+
+
+class Crown(NamedTuple):
+    """Couronne d'un arbre. Les hauteurs sont des parts de celle du tronc."""
+
+    base: float
+    top: float
+    # Largeur relative, de la base (0) à la cime (1).
+    shape: Callable[[float], float]
+
+    def width(self, level: float) -> float:
+        rank = (level - self.base) / (self.top - self.base)
+        return max(1e-3, self.shape(min(1, max(0, rank))))
+
+
+class Youth(NamedTuple):
+    """Taille au début de la croissance, en part de la taille finale."""
+
+    height: float
+    crown: float
+
+
+class GrowingTree(NamedTuple):
+    """Arbre à sa taille finale, avec les branches provisoires de ses jeunes années."""
+
+    meshes: list[Mesh]
+    # Le tronc d'abord ; mêmes points que les tubes de bois.
+    branches: list[Branch]
+    crown: Crown
+
+
+# Part de la hauteur sur laquelle une branche basse dépérit avant de disparaître.
+WITHERING = 0.08
+
+
+def vigor(level: float, end: float) -> float:
+    """Vigueur d'une branche provisoire, nulle quand sa hauteur relative descend à `end`."""
+    return min(1, max(0, (level - end) / WITHERING))
+
+
+def brief_branches(young: Youth, crown: Crown, spacing: float) -> list[tuple[float, float]]:
+    """Hauteur et plus grande portée des branches provisoires, en parts des dimensions finales.
+
+    Elles garnissent le bas du jeune arbre, là où l'arbre final a un tronc nu ou des branches
+    trop espacées (`spacing`) pour une si petite taille.
+    """
+    if young.height > 0.97:
+        return []
+    result = []
+    level = crown.base * young.height
+    while level < 0.9:
+        step = max(level / 8, young.height / 12)
+        if level >= crown.base and step >= 0.9 * spacing:
+            break
+        reach = 0.0
+        for index in range(41):
+            age = index / 40
+            place = level / (young.height + (1 - young.height) * age)
+            if place < 1:
+                size = young.crown + (1 - young.crown) * age
+                alive = vigor(place, max(crown.base, level))
+                reach = max(reach, size * crown.width(place) * alive)
+        if reach > 0.02:
+            result.append((level, reach))
+        level += step
+    return result
