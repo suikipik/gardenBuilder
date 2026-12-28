@@ -697,6 +697,70 @@ th.current {
   touch-action: none;
 }
 
+.scene .view {
+  height: 100%;
+}
+
+/* Promenade : toute la page, même sans vrai plein écran. */
+.scene.walking {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  outline: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.walk-controls {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: 0 0.75rem;
+  background: color-mix(in srgb, Canvas 80%, transparent);
+  transition: opacity 0.4s;
+}
+
+.walk-controls .toolbar {
+  align-items: center;
+  margin-block: 0.5rem;
+}
+
+/* Au clavier, la commande choisie reste visible. */
+.walk-controls.faded:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.stick {
+  position: absolute;
+  bottom: 2rem;
+  left: 1.5rem;
+  display: none;
+  place-items: center;
+  width: 8rem;
+  height: 8rem;
+  border: 2px solid rgb(255 255 255 / 0.6);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.15);
+  touch-action: none;
+}
+
+.stick span {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.7);
+}
+
+@media (any-pointer: coarse) {
+  .stick {
+    display: grid;
+  }
+}
+
 .renders button {
   text-align: left;
 }

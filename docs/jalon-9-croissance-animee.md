@@ -33,7 +33,19 @@ Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mo
 
 ### Vitesse de lecture
 
-Liste « Vitesse » à côté de « Lecture » : ×2, ×5, ×10, ×20 (par défaut, 5 s par année), ×40 et ×100 (1 s par année). Elle se change pendant la lecture et le choix est gardé dans le navigateur. Le GLB ne change pas : les scènes déjà animées en profitent.
+Liste « Vitesse » à côté de « Lecture » : ×0,2 (environ 1 h 23 pour 10 ans), ×0,5 (33 min), ×1 (17 min), ×2, ×5, ×10, ×20 (par défaut, 5 s par année), ×40 et ×100 (1 s par année). Elle se change pendant la lecture et le choix est gardé dans le navigateur. Le GLB ne change pas : les scènes déjà animées en profitent.
+
+### Promenade à la première personne
+
+Bouton « Se promener » sous toute scène 3D, fixe ou animée. Marche : `frontend/src/walk.ts` ; commandes : `frontend/src/WalkOverlay.tsx`. Le GLB ne change pas.
+
+- Yeux à 1,60 m du sol affiché, relief compris. Départ près du centre de la parcelle, hors des mares et si possible des plantes. On reste sur le terrain affiché, mais on traverse les plantes et les mares.
+- Manette tactile à gauche, flèches ou ZQSD ; glisser, au doigt ou à la souris, tourne le regard. L'allure (1,5 m/s) ne dépend pas de la vitesse de la pousse.
+- Plein écran si le navigateur l'accepte, sinon la vue remplit la page. L'écran reste allumé si le téléphone le permet.
+- Les commandes s'effacent après 4 s et reviennent d'un toucher. Quitter ramène à la vue d'ensemble, à la même année.
+- Les ombres sont recalculées une fois par seconde au plus, et l'image seulement si elle change.
+
+**Pas encore essayé** dans un navigateur ni sur un téléphone : marche, manette, plein écran, veille de l'écran, aspect de près et fluidité.
 
 ### Limite
 

@@ -31,6 +31,8 @@ import { monthLabel, seasonLabel, yearLabel } from "./labels";
 import { Help } from "./layout";
 import { createFoliage, type Foliage } from "./seasons";
 import { useStored } from "./useStored";
+import { groundHeight, startWalk, type Walker } from "./walk";
+import { WalkOverlay } from "./WalkOverlay";
 
 /** Hauteur minimale de la caméra au-dessus d'un relief. */
 const EYE_M = 1.5;
@@ -39,8 +41,18 @@ const EYE_M = 1.5;
 const MAX_STEP_S = 2;
 
 /** Vitesses de lecture ; ×20 est le rythme enregistré dans la scène, soit 5 s par année. */
-const SPEEDS = [2, 5, 10, 20, 40, 100];
+const SPEEDS = [0.2, 0.5, 1, 2, 5, 10, 20, 40, 100];
 const DEFAULT_SPEED = 20;
+
+/** Angle de vue vertical : vue d'ensemble, puis promenade, plus ouverte, surtout téléphone debout. */
+const FOV_DEG = 45;
+const WALK_FOV_DEG = { landscape: 60, portrait: 80 };
+
+/** Pendant la promenade, seul ce qui est plus proche des yeux est coupé. */
+const WALK_NEAR_M = 0.1;
+
+/** Pendant la promenade, délai minimal entre deux calculs des ombres. */
+const WALK_SHADOW_MS = 1000;
 
 /** Mois affiché à l'ouverture d'une scène fixe, compté depuis le 1er janvier : mi-juin. */
 const FIRST_MONTH = 5.5;
@@ -52,7 +64,13 @@ interface Player {
   pause: () => void;
   seek: (share: number) => void;
 }
-type PlantName = { id: string; name: string };
+/** Promenade à hauteur d'yeux ; `start` rend faux si aucun sol ne s'y prête. */
+interface Stroll {
+  start: () => boolean;
+  stop: () => void;
+  push: Walker["push"];
+}
+type PlantName ={ id: string; name: string };
 
 /** Recule la caméra juste assez, dans la direction `away`, pour que la boîte tienne dans la vue. */
 function frame(camera: PerspectiveCamera, box: Box3, away: Vector3) {
@@ -134,6 +152,9 @@ export default function SceneViewer({ render }: { render: Render }) {
   // Faux pour une scène créée avant les saisons, ou sans plante qui change.
   const [seasonal, setSeasonal] = useState(false);
   const [month, setMonth] = useState(FIRST_MONTH);
+  const stage = useRef<HTMLDivElement>(null);
+  const stroll = useRef<Stroll>(undefined);
+  const [walking, setWalking] = useState(false);
   const animated = Boolean(render.spec.growth);
   const years = render.spec.horizon_years;
 
@@ -150,7 +171,7 @@ export default function SceneViewer({ render }: { render: Render }) {
     let frameId = 0;
     const scene = new Scene();
     scene.background = new Color("#dce8ee");
-    const camera = new PerspectiveCamera(45);
+    const camera = new PerspectiveCamera(FOV_DEG);
     const controls = new OrbitControls(camera, renderer.domElement);
     // On ne passe pas sous le sol.
     controls.maxPolarAngle = Math.PI / 2 - 0.02;
@@ -160,11 +181,20 @@ export default function SceneViewer({ render }: { render: Render }) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     element.append(renderer.domElement);
 
+    let walker: Walker | undefined;
+    let walkFrame = 0;
+    // Pendant la promenade, l'image et les ombres à refaire attendent leur tour.
+    let stale = false;
+    let staleShadows = false;
+    // Le plein écran se ferme en plusieurs temps : la vue d'ensemble se recadre à chaque taille.
+    let reframing = false;
+
     const foliages = new Map<Material, Foliage>();
     /** Change les feuillages et leurs ombres, sans redessiner. */
     function showMonth(value: number) {
       for (const foliage of foliages.values()) foliage.setMonth(value);
-      renderer.shadowMap.needsUpdate = true;
+      if (walker) staleShadows = true;
+      else renderer.shadowMap.needsUpdate = true;
     }
 
     const ground: Object3D[] = [];
@@ -180,18 +210,31 @@ export default function SceneViewer({ render }: { render: Render }) {
     }
     // Hors lecture, on ne redessine que si la caméra, la taille ou la scène change.
     const draw = () => {
+      if (walker) {
+        stale = true;
+        return;
+      }
       stayAboveGround();
       renderer.render(scene, camera);
     };
     controls.addEventListener("change", draw);
-    const observer = new ResizeObserver(() => {
+    function fit() {
       const { clientWidth, clientHeight } = element;
       if (!clientWidth || !clientHeight) return;
       renderer.setSize(clientWidth, clientHeight);
       camera.aspect = clientWidth / clientHeight;
+      const walkFov = WALK_FOV_DEG[camera.aspect < 1 ? "portrait" : "landscape"];
+      camera.fov = walker ? walkFov : FOV_DEG;
       camera.updateProjectionMatrix();
-      draw();
+      // Redimensionner efface l'image : on la refait sans attendre.
+      if (walker) renderer.render(scene, camera);
+      else if (reframing) show.current?.("oblique");
+      else draw();
+    }
+    controls.addEventListener("start", () => {
+      reframing = false;
     });
+    const observer = new ResizeObserver(fit);
     observer.observe(element);
 
     async function load() {
@@ -283,11 +326,13 @@ export default function SceneViewer({ render }: { render: Render }) {
       renderer.shadowMap.needsUpdate = true;
       scene.add(light, light.target, new HemisphereLight("#ffffff", "#8a9a78", 1.6));
 
-      camera.near = radius / 200;
+      const near = radius / 200;
+      camera.near = near;
       camera.far = radius * 12;
       camera.updateProjectionMatrix();
       controls.maxDistance = radius * 6;
       show.current = (view) => {
+        if (view !== "oblique") reframing = false;
         let box = focus;
         let away = view === "top" ? new Vector3(0, 1, 0.001) : new Vector3(0, 0.6, 1);
         if (typeof view === "object") {
@@ -301,6 +346,51 @@ export default function SceneViewer({ render }: { render: Render }) {
         controls.target.copy(frame(camera, box, away));
         controls.update();
         draw();
+      };
+      let heightAt: ReturnType<typeof groundHeight> | undefined;
+      stroll.current = {
+        start: () => {
+          if (walker) return true;
+          heightAt ??= groundHeight(ground);
+          walker = startWalk(camera, renderer.domElement, render.spec, heightAt);
+          if (!walker) return false;
+          controls.enabled = false;
+          camera.near = Math.min(near, WALK_NEAR_M);
+          walker.step(0);
+          fit();
+          let last: number | undefined;
+          let shadowsAt = 0;
+          const advance = (now: number) => {
+            walkFrame = requestAnimationFrame(advance);
+            const seconds = last === undefined ? 0 : Math.min(0.1, (now - last) / 1000);
+            last = now;
+            if (walker?.step(seconds)) stale = true;
+            if (staleShadows && now - shadowsAt >= WALK_SHADOW_MS) {
+              renderer.shadowMap.needsUpdate = true;
+              staleShadows = false;
+              shadowsAt = now;
+              stale = true;
+            }
+            // Immobile et sans pousse, rien n'est redessiné : la batterie dure plus longtemps.
+            if (stale) renderer.render(scene, camera);
+            stale = false;
+          };
+          walkFrame = requestAnimationFrame(advance);
+          return true;
+        },
+        stop: () => {
+          if (!walker) return;
+          cancelAnimationFrame(walkFrame);
+          walker.stop();
+          walker = undefined;
+          staleShadows = false;
+          renderer.shadowMap.needsUpdate = true;
+          controls.enabled = true;
+          camera.near = near;
+          reframing = true;
+          fit();
+        },
+        push: (right, ahead) => walker?.push(right, ahead),
       };
       if (growth && mixer) {
         let time = 0;
@@ -358,6 +448,10 @@ export default function SceneViewer({ render }: { render: Render }) {
     return () => {
       abort.abort();
       cancelAnimationFrame(frameId);
+      cancelAnimationFrame(walkFrame);
+      walker?.stop();
+      stroll.current = undefined;
+      setWalking(false);
       show.current = undefined;
       player.current = undefined;
       setSeason.current = undefined;
@@ -377,37 +471,14 @@ export default function SceneViewer({ render }: { render: Render }) {
 
   const moment = seasonal ? seasonLabel(share * years, years) : yearLabel(share * years);
 
-  if (error) return <p role="alert">{error}</p>;
-  return (
+  function quitWalk() {
+    stroll.current?.stop();
+    setWalking(false);
+  }
+
+  // Sous la scène, ou par-dessus pendant la promenade.
+  const settings = (
     <>
-      <div className="scene" ref={container} role="img" aria-label="Scène 3D du jardin" />
-      <div className="toolbar">
-        <button type="button" onClick={() => show.current?.("oblique")}>
-          Vue d'ensemble
-        </button>
-        <button type="button" onClick={() => show.current?.("top")}>
-          Vue de dessus
-        </button>
-        {plants.length > 0 && (
-          <label>
-            Voir de près{" "}
-            <select
-              value=""
-              onChange={(event) => show.current?.({ plantId: event.target.value })}
-            >
-              <option value="" disabled>
-                Choisir une plante
-              </option>
-              {plants.map((plant, index) => (
-                <option key={plant.id} value={plant.id}>
-                  {index + 1}. {plant.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <span role="status">{message}</span>
-      </div>
       {animated && plants.length > 0 && (
         <div className="toolbar player" role="group" aria-label="Croissance animée">
           <button
@@ -429,7 +500,7 @@ export default function SceneViewer({ render }: { render: Render }) {
             >
               {SPEEDS.map((value) => (
                 <option key={value} value={value}>
-                  ×{value}
+                  ×{value.toLocaleString("fr-FR")}
                 </option>
               ))}
             </select>
@@ -469,10 +540,67 @@ export default function SceneViewer({ render }: { render: Render }) {
           <small>Dates et couleurs indicatives. Le soleil ne change pas.</small>
         </div>
       )}
+    </>
+  );
+
+  if (error) return <p role="alert">{error}</p>;
+  return (
+    <>
+      <div className={walking ? "scene walking" : "scene"} ref={stage} tabIndex={-1}>
+        <div className="view" ref={container} role="img" aria-label="Scène 3D du jardin" />
+        {walking && (
+          <WalkOverlay
+            stage={stage}
+            onMove={(right, ahead) => stroll.current?.push(right, ahead)}
+            onQuit={quitWalk}
+          >
+            {settings}
+          </WalkOverlay>
+        )}
+      </div>
+      <div className="toolbar">
+        <button
+          type="button"
+          disabled={plants.length === 0}
+          onClick={() => {
+            if (stroll.current?.start()) setWalking(true);
+            else setMessage("Promenade impossible : aucun sol où se placer dans la parcelle.");
+          }}
+        >
+          Se promener
+        </button>
+        <button type="button" onClick={() => show.current?.("oblique")}>
+          Vue d'ensemble
+        </button>
+        <button type="button" onClick={() => show.current?.("top")}>
+          Vue de dessus
+        </button>
+        {plants.length > 0 && (
+          <label>
+            Voir de près{" "}
+            <select
+              value=""
+              onChange={(event) => show.current?.({ plantId: event.target.value })}
+            >
+              <option value="" disabled>
+                Choisir une plante
+              </option>
+              {plants.map((plant, index) => (
+                <option key={plant.id} value={plant.id}>
+                  {index + 1}. {plant.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <span role="status">{message}</span>
+      </div>
+      {!walking && settings}
       <Help>
         Glissez pour tourner, molette pour zoomer, clic droit pour déplacer. Les plantes
         détaillées ont l'aspect indicatif de leur espèce, les autres volumes sont schématiques ; positions,
-        hauteurs, couronnes et soleil sont ceux de la simulation.
+        hauteurs, couronnes et soleil sont ceux de la simulation. « Se promener » place vos yeux à
+        1,60 m du sol, en plein écran.
       </Help>
     </>
   );

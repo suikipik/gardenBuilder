@@ -191,7 +191,13 @@ export interface Render {
     horizon_years: number;
     sun: SimulationParameters;
     parcel: Parcel;
-    plants: { plant_id: string; name: string }[];
+    plants: {
+      plant_id: string;
+      name: string;
+      position_m: Point;
+      height_m: number;
+      crown_diameter_m: number;
+    }[];
     /** Présent si la scène est animée, d'aujourd'hui à l'horizon. */
     growth?: PlantGrowth[] | null;
   };

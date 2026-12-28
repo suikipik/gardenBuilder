@@ -49,6 +49,16 @@ export function area(points: Point[]): number {
   return Math.abs(sum) / 2;
 }
 
+/** Vrai si le point est dans le polygone. */
+export function contains(polygon: Point[], [x, y]: Point): boolean {
+  let inside = false;
+  polygon.forEach(([ax, ay], i) => {
+    const [bx, by] = polygon[(i + 1) % polygon.length]!;
+    if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) inside = !inside;
+  });
+  return inside;
+}
+
 /** Centre de gravité d'un polygone, pour y poser une étiquette. */
 export function centroid(points: Point[]): Point {
   let sum = 0;
