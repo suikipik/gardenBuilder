@@ -40,11 +40,14 @@ def _size(points: np.ndarray) -> tuple[float, float]:
     return high[1], (high[0] - low[0] + high[2] - low[2]) / 2
 
 
+def leaf_numbers(anchors: np.ndarray) -> np.ndarray:
+    """Numéro de la feuille de chaque sommet : ceux d'une feuille se suivent, à la même attache."""
+    return np.cumsum(np.any(np.diff(anchors, axis=0, prepend=np.nan) != 0, axis=1))
+
+
 def _present(anchors: np.ndarray, points: np.ndarray, share: float) -> np.ndarray:
     """Sommets des feuilles déjà sorties, réparties régulièrement dans la plante."""
-    # Les sommets d'une feuille se suivent et ont la même attache.
-    starts = np.any(np.diff(anchors, axis=0, prepend=np.nan) != 0, axis=1)
-    leaf = np.cumsum(starts)
+    leaf = leaf_numbers(anchors)
     # Celles du sommet et des bords donnent ses dimensions à la plante, toute sa croissance.
     edges = leaf[np.concatenate((points.argmax(axis=0), points[:, (0, 2)].argmin(axis=0)))]
     return (leaf * GOLDEN_RATIO % 1 < share) | np.isin(leaf, edges)

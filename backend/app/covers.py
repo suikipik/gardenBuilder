@@ -23,6 +23,7 @@ from app.growth import (
     tubes,
     unit,
 )
+from app.seasons import SEASONS
 
 RUSH_STEMS = Material(
     name="rush-stems",
@@ -37,6 +38,7 @@ BRACKEN_FRONDS = Material(
     roughness=0.85,
     alpha_cutoff=0.35,
     double_sided=True,
+    seasons=SEASONS["bracken_fronds"],
 )
 BRAMBLE_LEAVES = Material(
     name="bramble-leaves",
@@ -44,6 +46,7 @@ BRAMBLE_LEAVES = Material(
     roughness=0.7,
     alpha_cutoff=0.4,
     double_sided=True,
+    seasons=SEASONS["bramble_leaves"],
 )
 BRAMBLE_CANES = Material(name="bramble-canes")
 

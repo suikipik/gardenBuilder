@@ -8,7 +8,9 @@ Changer une forme ou une couleur impose d'incrémenter `ASSET_CATALOG_VERSION`.
 from math import cos, pi, sin
 from typing import NamedTuple
 
-ASSET_CATALOG_VERSION = "0.4.0"
+from app.seasons import Seasons
+
+ASSET_CATALOG_VERSION = "0.5.0"
 SEGMENTS = 10
 
 Vertex = tuple[float, float, float]
@@ -26,6 +28,8 @@ class Material(NamedTuple):
     # Sous cette opacité, un point de l'image est découpé.
     alpha_cutoff: float | None = None
     double_sided: bool = False
+    # Sans calendrier, la matière garde le même aspect toute l'année.
+    seasons: Seasons | None = None
 
 
 class Part(NamedTuple):

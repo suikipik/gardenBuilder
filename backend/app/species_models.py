@@ -8,6 +8,7 @@ from math import sqrt
 from app.assets import Material
 from app.conifers import ConiferModel
 from app.growth import CardShape
+from app.seasons import SEASONS
 from app.shrubs import BROOM, GREY_WILLOW, ShrubModel
 from app.trees import BIRCH, TreeModel
 
@@ -28,6 +29,7 @@ def _foliage(image: str, roughness: float = 0.75) -> Material:
         roughness=roughness,
         alpha_cutoff=0.4,
         double_sided=True,
+        seasons=SEASONS.get(image),
     )
 
 

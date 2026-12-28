@@ -40,6 +40,7 @@ from app.growth import (
     tubes,
     unit,
 )
+from app.seasons import SEASONS
 
 # Au-delà, les rameaux feuillés sont plus espacés et un peu plus grands : le fichier reste borné.
 MAX_SPRIGS = 7000
@@ -97,6 +98,7 @@ BIRCH = TreeModel(
         roughness=0.7,
         alpha_cutoff=0.4,
         double_sided=True,
+        seasons=SEASONS["birch_leaves"],
     ),
     trunk_radius_ratio=0.0095,
     crown_base_ratio=0.2,

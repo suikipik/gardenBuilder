@@ -27,6 +27,10 @@ Les rameaux feuillés, renouvelés chaque année, glissent avec le bout de leur 
 
 **Pas encore essayé** : aspect, écart de taille entre deux formes (5 % au plus), poids du fichier, durée de génération et fluidité. Le tableau ci-dessus date d'avant ce changement.
 
+### Saisons (générateur 0.7.0)
+
+Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mois » dans une scène fixe, chaque année dans la croissance animée. La pousse se fait d'avril à août. Contrat dans `docs/contrats.md`. Hors périmètre : floraison, feuilles au sol, neige et course du soleil. **Pas encore essayé** : aspect, poids du fichier et fluidité.
+
 Limite : à l'année 0, une plante détaillée n'est pas identique à sa scène fixe d'aujourd'hui, car elle a les rameaux de T+10. Ses dimensions, elles, sont les mêmes.
 
 ---

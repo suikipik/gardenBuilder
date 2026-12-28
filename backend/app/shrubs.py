@@ -32,6 +32,7 @@ from app.growth import (
     tubes,
     unit,
 )
+from app.seasons import SEASONS
 
 # Au-delà, les pousses sont plus espacées et plus grandes : le fichier reste borné.
 MAX_TRIANGLES = 90_000
@@ -74,6 +75,7 @@ GREY_WILLOW = ShrubModel(
         roughness=0.85,
         alpha_cutoff=0.4,
         double_sided=True,
+        seasons=SEASONS["grey_willow_leaves"],
     ),
     card=CardShape(image_half_width=0.27, half_width=0.27),
     stem_count=24,

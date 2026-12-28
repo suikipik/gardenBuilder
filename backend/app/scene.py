@@ -6,9 +6,12 @@ Toute modification du résultat doit incrémenter `GENERATOR_VERSION`.
 
 import json
 import struct
+from functools import cache
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 from shapely import constrained_delaunay_triangles, union_all
 from shapely.geometry import LineString, Polygon
 from shapely.geometry.base import BaseGeometry
@@ -20,9 +23,16 @@ from app.ground import Ground, Surface
 from app.growth import Mesh, Youth
 from app.models import PlantGrowth, RenderPlant, RenderSpec
 from app.plants import DETAILED, GROWING, TREES, budgets
-from app.sprouting import form_weights, form_years, today, tree_forms, yearly_progress
+from app.sprouting import (
+    form_weights,
+    form_years,
+    leaf_numbers,
+    today,
+    tree_forms,
+    yearly_progress,
+)
 
-GENERATOR_VERSION = "0.6.0"
+GENERATOR_VERSION = "0.7.0"
 
 GROUND_COLOR = "#a9bd8c"
 # Abords de la parcelle, visibles seulement s'il y a un relief.
@@ -41,6 +51,11 @@ ZONE_COLORS = {
 
 # Rythme de la croissance animée.
 SECONDS_PER_YEAR = 5
+# Pousse du 1er avril au 31 août, en mois écoulés depuis le 1er janvier.
+GROWING_MONTHS = (3, 8)
+
+# Mélange les rangs des feuilles, sans lien avec l'ordre où elles naissent (`GOLDEN_RATIO`).
+SEASON_RATIO = 0.7548776662
 
 TEXTURES_DIR = Path(__file__).parent / "textures"
 _MEDIA_TYPES = {".jpg": "image/jpeg", ".png": "image/png"}
@@ -64,6 +79,16 @@ def _linear(color: str) -> list[float]:
         *(round(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4, 5) for c in channels),
         1,
     ]
+
+
+@cache
+def _luminance(name: str) -> float:
+    """Luminance linéaire moyenne des points visibles d'une image de feuillage."""
+    with Image.open(BytesIO(_image(name))) as image:
+        pixels = np.asarray(image.convert("RGBA"), dtype=float) / 255
+    colors = pixels[pixels[..., 3] > 0.5][:, :3]
+    linear = np.where(colors <= 0.04045, colors / 12.92, ((colors + 0.055) / 1.055) ** 2.4)
+    return round(float((linear @ (0.2126, 0.7152, 0.0722)).mean()), 4)
 
 
 class _Glb:
@@ -222,6 +247,17 @@ class _Glb:
                     count=count,
                 ),
             }
+            if part.material.seasons:
+                # Rang de chaque feuille dans l'année : la première sortie est la première tombée.
+                ranks = leaf_numbers(np.array(part.anchors, dtype=float)) * SEASON_RATIO % 1
+                attributes["_RANK"] = self._accessor(
+                    ranks.tolist(),
+                    "f",
+                    _ARRAY_BUFFER,
+                    componentType=_FLOAT,
+                    type="SCALAR",
+                    count=count,
+                )
             primitives.append(
                 {
                     "attributes": attributes,
@@ -240,14 +276,20 @@ class _Glb:
         self._nodes.append({"name": name, "mesh": mesh, **properties})
 
     def animate(self, path: str, yearly: list[list[float]]) -> None:
-        """Anime le dernier nœud ajouté : `scale` ou `weights` (un poids par forme), par an."""
+        """Anime le dernier nœud ajouté : `scale` ou `weights` (un poids par forme), par an.
+
+        Chaque année va de janvier à décembre, et la plante ne pousse que pendant `GROWING_MONTHS`.
+        """
         years = len(yearly)
         if years not in self._times:
-            times = [float(year * SECONDS_PER_YEAR) for year in range(years)]
-            self._times[years] = self._keys(times, "SCALAR", years, min=[0], max=[times[-1]])
-        values = [value for key in yearly for value in key]
-        # glTF range les poids à la suite, un par un ; une échelle est un vecteur par an.
-        kind, count = ("SCALAR", len(values)) if path == "weights" else ("VEC3", years)
+            moments = [year + month / 12 for year in range(years - 1) for month in GROWING_MONTHS]
+            times = [float(moment * SECONDS_PER_YEAR) for moment in (0, *moments, years - 1)]
+            self._times[years] = self._keys(times, "SCALAR", len(times), min=[0], max=[times[-1]])
+        # La taille de l'année passée tient jusqu'au printemps, la nouvelle dès la fin de l'été.
+        keys = [key for key in yearly for _ in range(2)]
+        values = [value for key in keys for value in key]
+        # glTF range les poids à la suite, un par un ; une échelle est un vecteur par clé.
+        kind, count = ("SCALAR", len(values)) if path == "weights" else ("VEC3", len(keys))
         output = self._keys(values, kind, count)
         self._channels.append(
             {
@@ -294,6 +336,19 @@ class _Glb:
             result |= {"alphaMode": "MASK", "alphaCutoff": material.alpha_cutoff}
         if material.double_sided:
             result["doubleSided"] = True
+        if material.seasons:
+            seasons = material.seasons
+            result["extras"] = {
+                "seasons": {
+                    "out_months": seasons.out,
+                    "turn_months": seasons.turn,
+                    "fall_months": seasons.fall,
+                    "kept_share": seasons.kept,
+                    "color_linear": _linear(seasons.color)[:3],
+                    # Clarté moyenne de l'image : la couleur d'automne en garde les nuances.
+                    "luminance": _luminance(material.color_image),
+                }
+            }
         return result
 
     def to_bytes(self) -> bytes:

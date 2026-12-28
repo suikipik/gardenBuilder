@@ -82,6 +82,31 @@ export function yearLabel(years: number): string {
   return full === 0 ? "Aujourd'hui" : `Dans ${full} an${full > 1 ? "s" : ""}`;
 }
 
+const MONTHS = [
+  "janvier",
+  "février",
+  "mars",
+  "avril",
+  "mai",
+  "juin",
+  "juillet",
+  "août",
+  "septembre",
+  "octobre",
+  "novembre",
+  "décembre",
+];
+
+/** `month` : mois écoulés depuis le 1er janvier. */
+export const monthLabel = (month: number) => MONTHS[Math.min(11, Math.floor(month + 1e-6))];
+
+/** Moment d'une croissance animée avec saisons : chaque année va de janvier à décembre. */
+export function seasonLabel(years: number, last: number): string {
+  if (years >= last - 1e-6) return yearLabel(last);
+  const full = Math.floor(years + 1e-6);
+  return `Année ${full + 1}, ${monthLabel(Math.max(0, years - full) * 12)}`;
+}
+
 /** Phrase expliquant une alerte. `nameOf` donne le numéro et le nom d'une plante. */
 export function describeAlert(alert: Alert, nameOf: (id: string) => string): string {
   const names = alert.plant_ids.map(nameOf).join(" et ");

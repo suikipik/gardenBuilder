@@ -27,14 +27,18 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { type Render, sceneUrl } from "./api";
 import { sunDirection } from "./geometry";
-import { yearLabel } from "./labels";
+import { monthLabel, seasonLabel, yearLabel } from "./labels";
 import { Help } from "./layout";
+import { createFoliage, type Foliage } from "./seasons";
 
 /** Hauteur minimale de la caméra au-dessus d'un relief. */
 const EYE_M = 1.5;
 
 /** Avance maximale de la croissance animée entre deux images, en secondes. */
 const MAX_STEP_S = 2;
+
+/** Mois affiché à l'ouverture d'une scène fixe, compté depuis le 1er janvier : mi-juin. */
+const FIRST_MONTH = 5.5;
 
 type View = "oblique" | "top" | { plantId: string };
 /** Commandes de la croissance animée ; `share` va de 0 (aujourd'hui) à 1 (dernier horizon). */
@@ -70,7 +74,7 @@ function frame(camera: PerspectiveCamera, box: Box3, away: Vector3) {
 }
 
 /** Règle les matières texturées, dont les feuilles découpées dans leur image. */
-function prepareMaterial(material: Material, anisotropy: number) {
+function prepareMaterial(material: Material, anisotropy: number, foliage?: Foliage) {
   if (!(material instanceof MeshStandardMaterial) || !material.map) return;
   // Écorce et feuilles restent nettes vues de biais.
   for (const texture of [material.map, material.normalMap]) {
@@ -87,6 +91,7 @@ function prepareMaterial(material: Material, anisotropy: number) {
   material.blendDstAlpha = OneFactor;
   // De loin, l'image réduite mêle feuilles et vide : sans renfort, le feuillage disparaîtrait.
   material.onBeforeCompile = (shader) => {
+    foliage?.apply(shader);
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <alphatest_fragment>",
       `vec2 texel = vMapUv * vec2(textureSize(map, 0));
@@ -96,6 +101,8 @@ function prepareMaterial(material: Material, anisotropy: number) {
       #include <alphatest_fragment>`,
     );
   };
+  // Sans clé propre, three.js confondrait les programmes avec et sans saisons.
+  material.customProgramCacheKey = () => (foliage ? "leaves-seasons" : "leaves");
 }
 
 /** Libère la matière et ses images, que `Material.dispose` laisse en mémoire. */
@@ -114,6 +121,10 @@ export default function SceneViewer({ render }: { render: Render }) {
   const player = useRef<Player>(undefined);
   const [playing, setPlaying] = useState(false);
   const [share, setShare] = useState(0);
+  const setSeason = useRef<(month: number) => void>(undefined);
+  // Faux pour une scène créée avant les saisons, ou sans plante qui change.
+  const [seasonal, setSeasonal] = useState(false);
+  const [month, setMonth] = useState(FIRST_MONTH);
   const animated = Boolean(render.spec.growth);
   const years = render.spec.horizon_years;
 
@@ -139,6 +150,13 @@ export default function SceneViewer({ render }: { render: Render }) {
     renderer.toneMapping = NeutralToneMapping;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     element.append(renderer.domElement);
+
+    const foliages = new Map<Material, Foliage>();
+    /** Change les feuillages et leurs ombres, sans redessiner. */
+    function showMonth(value: number) {
+      for (const foliage of foliages.values()) foliage.setMonth(value);
+      renderer.shadowMap.needsUpdate = true;
+    }
 
     const ground: Object3D[] = [];
     const down = new Raycaster();
@@ -215,10 +233,22 @@ export default function SceneViewer({ render }: { render: Render }) {
           // Un sol plat ne porte pas d'ombre ; un relief, si.
           object.castShadow = !isGround || Boolean(render.spec.parcel.terrain);
           for (const material of [object.material].flat() as Material[]) {
-            prepareMaterial(material, anisotropy);
+            const foliage = foliages.get(material) ?? createFoliage(material, object);
+            if (foliage) {
+              foliages.set(material, foliage);
+              object.customDepthMaterial = foliage.shadow;
+            }
+            prepareMaterial(material, anisotropy, foliage);
           }
         }
       });
+      setSeasonal(foliages.size > 0);
+      setMonth(FIRST_MONTH);
+      showMonth(FIRST_MONTH);
+      setSeason.current = (value) => {
+        showMonth(value);
+        draw();
+      };
 
       const { center, radius } = new Box3().setFromObject(garden).getBoundingSphere(new Sphere());
       const { sun, parcel } = render.spec;
@@ -271,7 +301,8 @@ export default function SceneViewer({ render }: { render: Render }) {
           // Une action terminée ne revient pas en arrière sans être relancée.
           mixer.clipAction(growth).reset();
           mixer.setTime(time);
-          renderer.shadowMap.needsUpdate = true;
+          // Chaque année de croissance va de janvier à décembre.
+          showMonth((((time / growth.duration) * years) % 1) * 12);
           setShare(time / growth.duration);
         };
         const pause = () => {
@@ -319,6 +350,8 @@ export default function SceneViewer({ render }: { render: Render }) {
       cancelAnimationFrame(frameId);
       show.current = undefined;
       player.current = undefined;
+      setSeason.current = undefined;
+      for (const foliage of foliages.values()) foliage.shadow.dispose();
       observer.disconnect();
       controls.dispose();
       scene.traverse((object) => {
@@ -331,6 +364,8 @@ export default function SceneViewer({ render }: { render: Render }) {
       renderer.domElement.remove();
     };
   }, [render]);
+
+  const moment = seasonal ? seasonLabel(share * years, years) : yearLabel(share * years);
 
   if (error) return <p role="alert">{error}</p>;
   return (
@@ -379,11 +414,32 @@ export default function SceneViewer({ render }: { render: Render }) {
             step={0.05}
             value={share * years}
             aria-label="Année"
-            aria-valuetext={yearLabel(share * years)}
+            aria-valuetext={moment}
             onChange={(event) => player.current?.seek(Number(event.target.value) / years)}
           />
-          <span className="moment">{yearLabel(share * years)}</span>
+          <span className="moment">{moment}</span>
           <small>Croissance indicative, pas une prédiction.</small>
+        </div>
+      )}
+      {!animated && seasonal && plants.length > 0 && (
+        <div className="toolbar player" role="group" aria-label="Saisons">
+          <label htmlFor="month">Mois</label>
+          <input
+            id="month"
+            type="range"
+            min={0}
+            max={11.75}
+            step={0.25}
+            value={month}
+            aria-valuetext={monthLabel(month)}
+            onChange={(event) => {
+              const value = Number(event.target.value);
+              setMonth(value);
+              setSeason.current?.(value);
+            }}
+          />
+          <span className="moment">{monthLabel(month)}</span>
+          <small>Dates et couleurs indicatives. Le soleil ne change pas.</small>
         </div>
       )}
       <Help>
