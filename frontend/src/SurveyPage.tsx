@@ -18,6 +18,7 @@ import {
   removeQueued,
   saveDraft,
 } from "./outbox";
+import { PhotoIdentification, PlantNetSettings } from "./PlantNet";
 
 const LAST_SURVEY = "garden-last-survey";
 const MAX_PHOTOS = 12;
@@ -218,6 +219,11 @@ export function SurveyPage({ projectId }: { projectId: string }) {
       setReceived((all) => all?.filter((o) => o.observation_id !== observation.observation_id));
     });
 
+  const replace = (updated: Observation) =>
+    setReceived((all) =>
+      all?.map((o) => (o.observation_id === updated.observation_id ? updated : o)),
+    );
+
   const drop = (item: QueuedObservation) =>
     guard(async () => {
       await removeQueued(item.id);
@@ -346,6 +352,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
       {received && (
         <section aria-label="Relevés reçus">
           <h2>Reçus par le Mac : {received.length}</h2>
+          <PlantNetSettings observations={received} />
           <ul className="observations">
             {received.map((observation) => (
               <li key={observation.observation_id} className="card">
@@ -369,18 +376,24 @@ export function SurveyPage({ projectId }: { projectId: string }) {
                 {observation.photos.length > 0 && (
                   <div className="thumbnails">
                     {observation.photos.map((photo, index) => (
-                      <a
-                        key={photo.id}
-                        href={observationPhotoUrl(observation, photo)}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <img
-                          loading="lazy"
-                          src={observationPhotoUrl(observation, photo)}
-                          alt={`Photo ${index + 1}`}
+                      <div key={photo.id} className="identified">
+                        <a
+                          href={observationPhotoUrl(observation, photo)}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <img
+                            loading="lazy"
+                            src={observationPhotoUrl(observation, photo)}
+                            alt={`Photo ${index + 1}`}
+                          />
+                        </a>
+                        <PhotoIdentification
+                          observation={observation}
+                          photo={photo}
+                          onIdentified={replace}
                         />
-                      </a>
+                      </div>
                     ))}
                   </div>
                 )}

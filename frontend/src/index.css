@@ -750,6 +750,20 @@ td.replaced {
   border-radius: 6px;
 }
 
+.identified {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  justify-items: start;
+  width: 9rem;
+}
+
+.identified ol {
+  margin: 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
 .observations {
   display: grid;
   gap: 0.75rem;

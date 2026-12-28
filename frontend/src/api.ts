@@ -394,7 +394,16 @@ export interface Observation extends ObservationInput {
     text: string;
     error: string | null;
   } | null;
+  /** Par identifiant de photo. */
+  identifications: Record<string, Identification>;
   processed_at: string | null;
+}
+
+/** Propositions de Pl@ntNet, de la plus probable à la moins probable. */
+export interface Identification {
+  identified_at: string;
+  species: { name: string | null; latin_name: string; score: number }[];
+  remaining_requests: number | null;
 }
 
 export const listObservations = (projectId: string, signal?: AbortSignal) =>
@@ -428,6 +437,18 @@ export const deleteObservation = (observation: Observation) =>
 
 export const observationPhotoUrl = (observation: Observation, photo: Photo) =>
   `/api${observationPath(observation)}/photos/${photo.id}`;
+
+/** Envoie cette image à Pl@ntNet : une demande du quota, sauf si elle est déjà identifiée. */
+export const identifyPhoto = (observation: Observation, photo: Photo) =>
+  request<Observation>(`${observationPath(observation)}/photos/${photo.id}/identify`, {
+    method: "POST",
+  });
+
+/** La clé s'enregistre mais ne se relit pas. */
+export const getPlantNet = () => request<{ configured: boolean }>("/plantnet");
+
+export const savePlantNetKey = (key: string) =>
+  request<{ configured: boolean }>("/plantnet", json("PUT", { key }));
 
 export const observationAudioUrl = (observation: Observation) =>
   `/api${observationPath(observation)}/audio`;

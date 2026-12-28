@@ -497,6 +497,24 @@ class Transcript(BaseModel):
     error: str | None = None
 
 
+class IdentifiedSpecies(BaseModel):
+    # Nom français, si Pl@ntNet en connaît un.
+    name: str | None
+    latin_name: str
+    # Entre 0 et 1.
+    score: float
+
+
+class Identification(BaseModel):
+    """Propositions de Pl@ntNet pour une photo. Liste vide : aucune espèce reconnue."""
+
+    identified_at: datetime
+    # De la plus probable à la moins probable.
+    species: list[IdentifiedSpecies]
+    # Quota restant juste après cette demande, si Pl@ntNet l'a donné.
+    remaining_requests: int | None = None
+
+
 class Observation(ObservationInput):
     observation_id: str
     project_id: str
@@ -504,5 +522,7 @@ class Observation(ObservationInput):
     photos: list[Photo]
     audio: Audio | None
     transcript: Transcript | None
+    # Par identifiant de photo.
+    identifications: dict[str, Identification] = {}
     # Renseigné quand le jardin a été mis à jour d'après ce relevé.
     processed_at: datetime | None = None

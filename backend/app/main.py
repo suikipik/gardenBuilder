@@ -46,6 +46,7 @@ from app.observations import (
 )
 from app.overview import build_overview
 from app.photos import MAX_PHOTO_BYTES, InvalidPhotoError, inspect_photo
+from app.plantnet import PlantNet, PlantNetError
 from app.store import ConflictError, NotFoundError, Store
 from app.terrain import (
     DEFAULT_SOURCE,
@@ -57,12 +58,22 @@ from app.terrain import (
 from app.transcription import TranscriptionWorker, available_loader
 from app.worker import RenderWorker
 
-API_VERSION = "0.11.0"
+API_VERSION = "0.12.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
 class Dictation(BaseModel):
     text: str
+
+
+class PlantNetKey(BaseModel):
+    key: str
+
+
+class PlantNetState(BaseModel):
+    """La clé elle-même n'est jamais renvoyée."""
+
+    configured: bool
 
 
 class Health(BaseModel):
@@ -75,6 +86,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     store = Store(data_dir)
     worker = RenderWorker(store)
     observations = ObservationStore(store, data_dir)
+    plantnet = PlantNet(data_dir)
     transcriber = TranscriptionWorker(observations, available_loader())
     assistant = Assistant(
         store,
@@ -114,6 +126,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app.add_exception_handler(InvalidPhotoError, error_handler(422))
     app.add_exception_handler(TerrainError, error_handler(422))
     app.add_exception_handler(InvalidAudioError, error_handler(422))
+    app.add_exception_handler(PlantNetError, error_handler(502))
 
     @app.get("/api/health")
     def health() -> Health:
@@ -269,6 +282,20 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     def get_observation_photo(project_id: str, observation_id: str, photo_id: str) -> FileResponse:
         path = observations.photo_path(project_id, observation_id, photo_id)
         return FileResponse(path, media_type="image/jpeg")
+
+    @app.post("/api/projects/{project_id}/observations/{observation_id}/photos/{photo_id}/identify")
+    def identify_photo(project_id: str, observation_id: str, photo_id: str) -> Observation:
+        """Envoie cette seule image à Pl@ntNet, sauf si elle est déjà identifiée."""
+        return observations.identify(project_id, observation_id, photo_id, plantnet.identify)
+
+    @app.get("/api/plantnet")
+    def get_plantnet() -> PlantNetState:
+        return PlantNetState(configured=plantnet.configured)
+
+    @app.put("/api/plantnet")
+    def put_plantnet_key(body: PlantNetKey) -> PlantNetState:
+        plantnet.set_key(body.key)
+        return get_plantnet()
 
     @app.get("/api/projects/{project_id}/observations/{observation_id}/audio")
     def get_observation_audio(project_id: str, observation_id: str) -> FileResponse:

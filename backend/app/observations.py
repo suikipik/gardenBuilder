@@ -4,15 +4,23 @@ Un relevé est un constat. Il ne modifie ni le plan, ni l'inventaire, ni la rév
 """
 
 import shutil
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
+from threading import Lock
 from uuid import UUID, uuid4
 
 from PIL import Image, ImageOps
 
-from app.models import Audio, Observation, ObservationInput, Photo, Transcript
+from app.models import (
+    Audio,
+    Identification,
+    Observation,
+    ObservationInput,
+    Photo,
+    Transcript,
+)
 from app.photos import InvalidPhotoError, inspect_photo
 from app.store import ConflictError, NotFoundError, Store
 
@@ -67,6 +75,7 @@ class ObservationStore:
     def __init__(self, store: Store, data_dir: Path) -> None:
         self._store = store
         self._dir = data_dir / "observations"
+        self._identifying = Lock()
         with store.transaction() as db:
             db.execute(
                 """
@@ -172,6 +181,27 @@ class ObservationStore:
             raise NotFoundError("Photo introuvable.")
         return self._dir / observation.observation_id / f"{photo_id}.jpg"
 
+    def identify(
+        self,
+        project_id: str,
+        observation_id: str,
+        photo_id: str,
+        ask: Callable[[bytes], Identification],
+    ) -> Observation:
+        """Identifie la plante d'une photo. Une photo déjà identifiée n'est pas renvoyée."""
+        # Une demande à la fois : deux appuis rapprochés ne comptent qu'une fois dans le quota.
+        with self._identifying:
+            path = self.photo_path(project_id, observation_id, photo_id)
+            observation = self.get(project_id, observation_id)
+            if photo_id in observation.identifications:
+                return observation
+            identification = ask(path.read_bytes())
+            with self._store.transaction() as db:
+                observation = self._load(db, project_id, observation_id)
+                observation.identifications[photo_id] = identification
+                self._save(db, observation)
+            return observation
+
     def audio_path(self, observation: Observation) -> Path:
         if observation.audio is None:
             raise NotFoundError("Ce relevé n'a pas de mémo vocal.")
@@ -233,6 +263,12 @@ def describe(observation: Observation, observations: "ObservationStore") -> str:
         lines.append(f"  mémo : {status.get(transcript.status) or transcript.text or '(silence)'}")
     for photo in observation.photos:
         lines.append(f"  photo : {observations.photo_path(project, key, photo.id)}")
+        if identification := observation.identifications.get(photo.id):
+            species = ", ".join(
+                f"{item.name or 'sans nom français'} ({item.latin_name}) {item.score:.0%}"
+                for item in identification.species
+            )
+            lines.append(f"    Pl@ntNet : {species or 'aucune espèce reconnue'}")
     if observation.position:
         lines.append(f"  GPS enregistré, à ± {observation.position.accuracy_m:.0f} m")
     return "\n".join(lines)
