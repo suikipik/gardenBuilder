@@ -116,7 +116,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - Un relevé est un constat : il ne change ni le plan, ni l'inventaire, ni `revision`.
 - `observation_id` est un UUID choisi par le téléphone. Renvoyer le même relevé après une coupure rend celui déjà enregistré.
 - **Envoi** (formulaire) : `observation` (`captured_at` avec fuseau, `note`, `position`), jusqu'à 12 `photos` et un `audio`. Il faut au moins une photo, un mémo ou une note.
-- `position` : latitude, longitude, précision annoncée et heure de la mesure. C'est celle du téléphone, pas du sujet. Elle reste dans la base locale, comme le calage GPS. Si le jardin est calé, le Mac la convertit en mètres sur le plan pour Claude, sans enregistrer le résultat.
+- `position` : latitude, longitude, précision annoncée et heure de la mesure. C'est celle du téléphone, pas du sujet. Elle est `null` si une photo vient de la galerie, sauf accord de l'utilisateur. Elle reste dans la base locale, comme le calage GPS. Si le jardin est calé, le Mac la convertit en mètres sur le plan pour Claude, sans enregistrer le résultat.
 - Les photos sont redressées, réduites à 2560 px et réenregistrées sans métadonnées, dans `data/observations/`.
 - `transcript` : `pending`, `completed` ou `failed`. Whisper tourne sur le Mac. Sans le groupe `voice`, le mémo reste en attente ; un échec est retenté au démarrage suivant.
 - `identifications` : par identifiant de photo, les 3 meilleures espèces de Pl@ntNet (`name` français ou `null`, `latin_name`, `score` de 0 à 1), l'heure et `remaining_requests`, le quota restant s'il est donné. Liste vide : aucune espèce reconnue. Ce sont des propositions : elles ne changent pas l'inventaire.

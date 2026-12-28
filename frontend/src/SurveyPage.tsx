@@ -43,6 +43,8 @@ function draftDirection({ direction, azimuths }: Draft): ObservationDirection | 
   return read === undefined || read === null ? null : { azimuth_deg: read, source: "photo" };
 }
 
+const hasGallery = (draft: Draft) => Boolean(draft.gallery?.includes(true));
+
 function useObjectUrls(blobs: Blob[]) {
   const urls = useMemo(() => blobs.map((blob) => URL.createObjectURL(blob)), [blobs]);
   useEffect(() => () => urls.forEach((url) => URL.revokeObjectURL(url)), [urls]);
@@ -181,7 +183,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
     }
   }
 
-  function addPhotos(event: ChangeEvent<HTMLInputElement>) {
+  function addPhotos(event: ChangeEvent<HTMLInputElement>, fromGallery: boolean) {
     const files = [...(event.currentTarget.files ?? [])];
     event.currentTarget.value = "";
     void guard(async () => {
@@ -190,12 +192,16 @@ export function SurveyPage({ projectId }: { projectId: string }) {
         throw new Error(`Un relevé contient au plus ${MAX_PHOTOS} photos.`);
       }
       const azimuths = photos.map((_, index) => draft?.azimuths?.[index] ?? null);
+      const gallery = photos.map((_, index) => draft?.gallery?.[index] ?? false);
+      // La case repart décochée si le relevé n'avait plus de photo de la galerie.
+      const joinPosition = gallery.includes(true) && draft?.joinPosition;
       for (const file of files) {
         // Avant la réduction, qui efface les métadonnées. Seul cet angle est gardé.
         azimuths.push(await readAzimuth(file));
         photos.push(await shrinkPhoto(file));
+        gallery.push(fromGallery);
       }
-      await change({ photos, azimuths });
+      await change({ photos, azimuths, gallery, joinPosition });
     });
   }
 
@@ -204,6 +210,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
       change({
         photos: draft!.photos.filter((_, i) => i !== index),
         azimuths: draft!.azimuths?.filter((_, i) => i !== index),
+        gallery: draft!.gallery?.filter((_, i) => i !== index),
       }),
     );
 
@@ -234,7 +241,8 @@ export function SurveyPage({ projectId }: { projectId: string }) {
           schema_version: "1.0",
           captured_at: now.toISOString(),
           note: draft.note.trim(),
-          position: toPosition(fix, now.getTime()),
+          position:
+            hasGallery(draft) && !draft.joinPosition ? null : toPosition(fix, now.getTime()),
           ...toAim(draftDirection(draft), draft.distance ?? ""),
         },
       });
@@ -287,7 +295,17 @@ export function SurveyPage({ projectId }: { projectId: string }) {
             accept="image/*"
             capture="environment"
             disabled={busy || !draft}
-            onChange={addPhotos}
+            onChange={(event) => addPhotos(event, false)}
+          />
+        </label>
+        <label>
+          Galerie
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            disabled={busy || !draft}
+            onChange={(event) => addPhotos(event, true)}
           />
         </label>
         <button
@@ -350,10 +368,29 @@ export function SurveyPage({ projectId }: { projectId: string }) {
           />
         </details>
       )}
-      <p className="hint">
-        La position est prise à l'enregistrement : restez là où vous avez pris la photo. Une seule
-        plante par relevé, c'est le mieux.
-      </p>
+      {draft && hasGallery(draft) ? (
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.joinPosition ?? false}
+              disabled={busy}
+              onChange={(event) => void change({ joinPosition: event.target.checked }).catch(fail)}
+            />
+            Joindre ma position actuelle
+          </label>
+          <p className="hint">
+            Avec une photo de la galerie, le relevé part sans position. Dites dans la note ou le
+            mémo où elle a été prise et vers où vous regardiez. Cochez la case seulement si vous
+            êtes encore au même endroit.
+          </p>
+        </>
+      ) : (
+        <p className="hint">
+          La position est prise à l'enregistrement : restez là où vous avez pris la photo. Une seule
+          plante par relevé, c'est le mieux.
+        </p>
+      )}
       <button
         type="button"
         className="primary submit"

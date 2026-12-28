@@ -10,6 +10,10 @@ export interface Draft {
   photos: Blob[];
   /** Direction lue dans chaque photo ; absent des brouillons plus anciens. */
   azimuths?: (number | null)[];
+  /** Pour chaque photo, vrai si elle vient de la galerie ; absent des brouillons plus anciens. */
+  gallery?: boolean[];
+  /** Joindre la position malgré une photo de la galerie, peut-être prise ailleurs. */
+  joinPosition?: boolean;
   /** Direction réglée par l'utilisateur ; elle passe avant celle des photos. */
   direction?: ObservationDirection | null;
   /** Telle que saisie, en mètres. */

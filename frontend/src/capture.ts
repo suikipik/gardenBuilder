@@ -13,7 +13,9 @@ export function fitWithin(width: number, height: number, max = MAX_SIDE_PX) {
 
 /** Réduit la photo pour le réseau mobile. L'image redessinée n'a plus ses métadonnées GPS. */
 export async function shrinkPhoto(file: Blob): Promise<Blob> {
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => {
+    throw new Error("Photo illisible.");
+  });
   const canvas = document.createElement("canvas");
   Object.assign(canvas, fitWithin(bitmap.width, bitmap.height));
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
