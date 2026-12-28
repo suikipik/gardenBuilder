@@ -402,7 +402,19 @@ export interface ObservationPosition {
   measured_at: string;
 }
 
-export interface ObservationInput {
+/** Direction du téléphone vers la plante, dans le sens horaire depuis le nord. */
+export interface ObservationDirection {
+  azimuth_deg: number;
+  source: "photo" | "compass" | "manual";
+}
+
+export interface ObservationAim {
+  direction: ObservationDirection | null;
+  /** Entre le téléphone et la plante. */
+  distance_m: number | null;
+}
+
+export interface ObservationInput extends ObservationAim {
   schema_version: "1.0";
   captured_at: string;
   note: string;
@@ -424,6 +436,11 @@ export interface Observation extends ObservationInput {
   /** Par identifiant de photo ; l'emporte sur Pl@ntNet. */
   corrections: Record<string, SpeciesCorrection>;
   processed_at: string | null;
+  /** Plantes tirées de ce relevé ; l'une d'elles peut avoir été retirée du plan depuis. */
+  plant_ids: string[];
+  linked_at: string | null;
+  /** Dernier changement d'espèce, de direction ou de distance après l'envoi. */
+  edited_at: string | null;
 }
 
 /** Propositions de Pl@ntNet, de la plus probable à la moins probable. */
@@ -467,6 +484,16 @@ const observationPath = ({ project_id, observation_id }: Observation) =>
 
 export const deleteObservation = (observation: Observation) =>
   request<void>(observationPath(observation), { method: "DELETE" });
+
+export const saveAim = (observation: Observation, aim: ObservationAim) =>
+  request<Observation>(`${observationPath(observation)}/aim`, json("PUT", aim));
+
+/** Relie le relevé à des plantes du jardin, ou confirme qu'elles sont à jour. */
+export const linkPlants = (observation: Observation, plantIds: string[], processed: boolean) =>
+  request<Observation>(
+    `${observationPath(observation)}/plants`,
+    json("PUT", { plant_ids: plantIds, processed }),
+  );
 
 export const observationPhotoUrl = (observation: Observation, photo: Photo) =>
   `/api${observationPath(observation)}/photos/${photo.id}`;

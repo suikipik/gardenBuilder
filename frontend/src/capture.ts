@@ -1,5 +1,6 @@
 /** Accès aux capteurs du téléphone : appareil photo, micro et GPS. */
 import type { ObservationPosition } from "./api";
+import { wholeDegrees } from "./geometry";
 
 const MAX_SIDE_PX = 2560;
 /** Au-delà, la personne a pu marcher : la position ne vaut plus pour ce relevé. */
@@ -24,6 +25,90 @@ export async function shrinkPhoto(file: Blob): Promise<Blob> {
       0.85,
     ),
   );
+}
+
+/** Direction GPS (GPSImgDirection) des métadonnées EXIF d'un JPEG. Une lecture hors limites lève. */
+function exifDirection(view: DataView): number | undefined {
+  if (view.getUint16(0) !== 0xffd8) return;
+  let segment = 2;
+  // Les métadonnées précèdent l'image, qui commence à 0xffda.
+  while (view.getUint16(segment) !== 0xffda) {
+    const isExif = view.getUint16(segment) === 0xffe1 && view.getUint32(segment + 4) === 0x45786966;
+    if (isExif) break;
+    if (view.getUint8(segment) !== 0xff) return;
+    segment += 2 + view.getUint16(segment + 2);
+  }
+  if (view.getUint16(segment) === 0xffda) return;
+
+  const start = segment + 10;
+  const little = view.getUint16(start) === 0x4949;
+  /** Valeur, ou adresse de la valeur, d'une étiquette. */
+  const find = (directory: number, tag: number) => {
+    const count = view.getUint16(directory, little);
+    for (let entry = directory + 2; entry < directory + 2 + 12 * count; entry += 12) {
+      if (view.getUint16(entry, little) === tag) return start + view.getUint32(entry + 8, little);
+    }
+  };
+  const gps = find(start + view.getUint32(start + 4, little), 0x8825);
+  const direction = gps && find(gps, 0x11);
+  if (!direction) return;
+  return view.getUint32(direction, little) / view.getUint32(direction + 4, little);
+}
+
+/** Direction de la prise de vue, à lire avant `shrinkPhoto` ; null si la photo ne la donne pas. */
+export async function readAzimuth(file: Blob): Promise<number | null> {
+  try {
+    const azimuth = exifDirection(new DataView(await file.slice(0, 256 * 1024).arrayBuffer()));
+    return azimuth !== undefined && Number.isFinite(azimuth) ? wholeDegrees(azimuth) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Direction horizontale, en vecteur (est, nord), visée par le dos du téléphone. */
+function heading({ alpha, beta, gamma }: DeviceOrientationEvent): [number, number] | undefined {
+  if (alpha === null || beta === null || gamma === null) return;
+  const [a, b, c] = [alpha, beta, gamma].map((angle) => (angle * Math.PI) / 180) as [
+    number,
+    number,
+    number,
+  ];
+  const east = -Math.cos(a) * Math.sin(c) - Math.sin(a) * Math.sin(b) * Math.cos(c);
+  const north = -Math.sin(a) * Math.sin(c) + Math.cos(a) * Math.sin(b) * Math.cos(c);
+  const length = Math.hypot(east, north);
+  // Téléphone presque à plat : son dos vise le sol, on prend le haut de l'écran.
+  if (length < 0.5) return [-Math.sin(a), Math.cos(a)];
+  return [east / length, north / length];
+}
+
+/** Boussole du téléphone, en moyenne sur une seconde. */
+export function measureHeading(signal: AbortSignal): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let [east, north] = [0, 0];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (settle: () => void) => {
+      window.removeEventListener("deviceorientationabsolute", listen);
+      clearTimeout(timer);
+      clearTimeout(limit);
+      settle();
+    };
+    const listen = (event: Event) => {
+      const reading = heading(event as DeviceOrientationEvent);
+      if (!reading) return;
+      east += reading[0];
+      north += reading[1];
+      timer ??= setTimeout(
+        () => finish(() => resolve(wholeDegrees((Math.atan2(east, north) * 180) / Math.PI))),
+        1000,
+      );
+    };
+    const limit = setTimeout(
+      () => finish(() => reject(new Error("Boussole indisponible. Tournez l'aiguille au doigt."))),
+      3000,
+    );
+    window.addEventListener("deviceorientationabsolute", listen);
+    signal.addEventListener("abort", () => finish(() => reject(new Error("Mesure arrêtée."))));
+  });
 }
 
 type Fix = Pick<GeolocationPosition, "timestamp"> & {

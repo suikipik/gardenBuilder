@@ -3,11 +3,15 @@ import {
   deleteObservation,
   getProject,
   listObservations,
+  listSpecies,
   type Observation,
+  type ObservationDirection,
   observationAudioUrl,
   observationPhotoUrl,
 } from "./api";
-import { type Recording, shrinkPhoto, startRecording, toPosition } from "./capture";
+import { AimFields, describeDirection, toAim } from "./AimFields";
+import { readAzimuth, type Recording, shrinkPhoto, startRecording, toPosition } from "./capture";
+import { ObservationPlace, PlacementStatus, type SurveyGarden } from "./ObservationPlace";
 import {
   type Draft,
   enqueue,
@@ -32,6 +36,13 @@ export const lastSurvey = () => localStorage.getItem(LAST_SURVEY)?.split("|")[0]
 const time = (date: string) =>
   new Date(date).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
 
+/** Direction du brouillon : celle de l'utilisateur, sinon la première lue dans une photo. */
+function draftDirection({ direction, azimuths }: Draft): ObservationDirection | null {
+  if (direction) return direction;
+  const read = azimuths?.find((azimuth) => azimuth !== null);
+  return read === undefined || read === null ? null : { azimuth_deg: read, source: "photo" };
+}
+
 function useObjectUrls(blobs: Blob[]) {
   const urls = useMemo(() => blobs.map((blob) => URL.createObjectURL(blob)), [blobs]);
   useEffect(() => () => urls.forEach((url) => URL.revokeObjectURL(url)), [urls]);
@@ -47,6 +58,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
   const [recording, setRecording] = useState<Recording>();
   const [queue, setQueue] = useState<QueuedObservation[]>([]);
   const [received, setReceived] = useState<Observation[]>();
+  const [garden, setGarden] = useState<SurveyGarden>();
   const [offline, setOffline] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,6 +67,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
   const again = useRef(false);
   // Toujours à jour : une note tapée pendant la réduction d'une photo ne se perd pas.
   const latest = useRef<Draft>(EMPTY);
+  const turning = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { fix, error: positionError } = usePosition();
   const photoUrls = useObjectUrls(draft?.photos ?? EMPTY.photos);
   const audio = draft?.audio;
@@ -94,14 +107,32 @@ export function SurveyPage({ projectId }: { projectId: string }) {
         setDraft(EMPTY);
         fail(cause);
       });
-    getProject(projectId)
-      .then((project) => {
-        setName(project.name);
-        localStorage.setItem(LAST_SURVEY, `${projectId}|${project.name}`);
-      })
-      .catch(() => undefined);
     // Demande au navigateur de ne pas effacer les relevés en attente.
     navigator.storage?.persist?.().catch(() => undefined);
+  }, [projectId]);
+
+  // Relu au retour sur la page et quand le réseau revient : le plan a pu changer entre-temps.
+  useEffect(() => {
+    let stale = false;
+    const load = () => {
+      if (document.hidden) return;
+      Promise.all([getProject(projectId), listSpecies()])
+        .then(([project, catalog]) => {
+          if (stale) return;
+          setGarden({ project, catalog });
+          setName(project.name);
+          localStorage.setItem(LAST_SURVEY, `${projectId}|${project.name}`);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    window.addEventListener("online", load);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      stale = true;
+      window.removeEventListener("online", load);
+      document.removeEventListener("visibilitychange", load);
+    };
   }, [projectId]);
 
   useEffect(() => {
@@ -127,6 +158,17 @@ export function SurveyPage({ projectId }: { projectId: string }) {
     await saveDraft(projectId, latest.current);
   }
 
+  /** L'aiguille change à chaque mouvement du doigt : le brouillon n'est écrit qu'à l'arrêt. */
+  function turn(update: Pick<Draft, "direction" | "azimuths">) {
+    latest.current = { ...latest.current, ...update };
+    setDraft(latest.current);
+    clearTimeout(turning.current);
+    turning.current = setTimeout(
+      () => void saveDraft(projectId, latest.current).catch(fail),
+      300,
+    );
+  }
+
   async function guard(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -147,10 +189,23 @@ export function SurveyPage({ projectId }: { projectId: string }) {
       if (photos.length + files.length > MAX_PHOTOS) {
         throw new Error(`Un relevé contient au plus ${MAX_PHOTOS} photos.`);
       }
-      for (const file of files) photos.push(await shrinkPhoto(file));
-      await change({ photos });
+      const azimuths = photos.map((_, index) => draft?.azimuths?.[index] ?? null);
+      for (const file of files) {
+        // Avant la réduction, qui efface les métadonnées. Seul cet angle est gardé.
+        azimuths.push(await readAzimuth(file));
+        photos.push(await shrinkPhoto(file));
+      }
+      await change({ photos, azimuths });
     });
   }
+
+  const removePhoto = (index: number) =>
+    guard(() =>
+      change({
+        photos: draft!.photos.filter((_, i) => i !== index),
+        azimuths: draft!.azimuths?.filter((_, i) => i !== index),
+      }),
+    );
 
   const toggleRecording = () =>
     guard(async () => {
@@ -170,6 +225,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
     guard(async () => {
       if (!draft) return;
       const now = new Date();
+      clearTimeout(turning.current);
       await enqueue({
         ...draft,
         id: crypto.randomUUID(),
@@ -179,6 +235,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
           captured_at: now.toISOString(),
           note: draft.note.trim(),
           position: toPosition(fix, now.getTime()),
+          ...toAim(draftDirection(draft), draft.distance ?? ""),
         },
       });
       latest.current = EMPTY;
@@ -204,6 +261,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
       setQueue(await listQueue());
     });
 
+  const direction = draft ? draftDirection(draft) : null;
   const empty = !draft?.photos.length && !draft?.audio && !draft?.note.trim();
 
   return (
@@ -247,13 +305,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
           {photoUrls.map((url, index) => (
             <div key={url}>
               <img src={url} alt={`Photo ${index + 1} du relevé en cours`} />
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  guard(() => change({ photos: draft!.photos.filter((_, i) => i !== index) }))
-                }
-              >
+              <button type="button" disabled={busy} onClick={() => removePhoto(index)}>
                 Retirer
               </button>
             </div>
@@ -279,7 +331,29 @@ export function SurveyPage({ projectId }: { projectId: string }) {
           onChange={(event) => void change({ note: event.target.value }).catch(fail)}
         />
       </label>
-      <p className="hint">La position est prise à l'enregistrement : restez à côté du sujet.</p>
+      {draft && (
+        <details className="place">
+          <summary>
+            Direction et distance
+            {direction && ` : ${describeDirection(direction)}`}
+            {draft.distance && ` · ${draft.distance} m`}
+          </summary>
+          <AimFields
+            direction={direction}
+            distance={draft.distance ?? ""}
+            disabled={busy}
+            onDirection={(next) =>
+              // Effacer oublie aussi la direction lue dans les photos.
+              turn(next ? { direction: next } : { direction: null, azimuths: [] })
+            }
+            onDistance={(distance) => void change({ distance }).catch(fail)}
+          />
+        </details>
+      )}
+      <p className="hint">
+        La position est prise à l'enregistrement : restez là où vous avez pris la photo. Une seule
+        plante par relevé, c'est le mieux.
+      </p>
       <button
         type="button"
         className="primary submit"
@@ -340,8 +414,8 @@ export function SurveyPage({ projectId }: { projectId: string }) {
                   {observation.position
                     ? ` · ± ${Math.round(observation.position.accuracy_m)} m`
                     : " · sans position"}
-                  {observation.processed_at && " · traité"}
                 </p>
+                <PlacementStatus observation={observation} garden={garden} onChange={replace} />
                 {observation.note && <p>{observation.note}</p>}
                 {observation.transcript && (
                   <p>
@@ -379,6 +453,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
                 {observation.audio && (
                   <audio controls preload="none" src={observationAudioUrl(observation)} />
                 )}
+                <ObservationPlace observation={observation} garden={garden} onChange={replace} />
                 <details>
                   <summary>Supprimer…</summary>
                   <button type="button" disabled={busy} onClick={() => remove(observation)}>

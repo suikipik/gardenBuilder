@@ -4,9 +4,10 @@ Un relevé est un constat. Il ne modifie ni le plan, ni l'inventaire, ni la rév
 """
 
 import shutil
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from io import BytesIO
+from math import cos, radians, sin
 from pathlib import Path
 from threading import Lock
 from uuid import UUID, uuid4
@@ -20,9 +21,13 @@ from app.models import (
     Georeference,
     Identification,
     Observation,
+    ObservationAim,
     ObservationInput,
     ObservationPosition,
     Photo,
+    PlantLinkInput,
+    Point,
+    Project,
     SpeciesCorrection,
     SpeciesCorrectionInput,
     Transcript,
@@ -226,8 +231,61 @@ class ObservationStore:
                 observation.corrections[photo_id] = SpeciesCorrection(
                     **correction.model_dump(), corrected_at=datetime.now(UTC)
                 )
+            observation.edited_at = datetime.now(UTC)
             self._save(db, observation)
         return observation
+
+    def set_aim(self, project_id: str, observation_id: str, aim: ObservationAim) -> Observation:
+        """Enregistre la direction et la distance ; `None` les efface."""
+        with self._store.transaction() as db:
+            observation = self._load(db, project_id, observation_id)
+            if (observation.direction, observation.distance_m) != (aim.direction, aim.distance_m):
+                observation.direction, observation.distance_m = aim.direction, aim.distance_m
+                observation.edited_at = datetime.now(UTC)
+                self._save(db, observation)
+        return observation
+
+    def set_plants(self, project_id: str, observation_id: str, link: PlantLinkInput) -> Observation:
+        """Relie le relevé à des plantes du jardin, ou confirme qu'elles sont à jour."""
+        known = {plant.id for plant in self._store.get(project_id).inventory.plants}
+        if not known.issuperset(link.plant_ids):
+            raise ConflictError("Cette plante n'est plus sur le plan. Choisissez-en une autre.")
+        now = datetime.now(UTC)
+        with self._store.transaction() as db:
+            observation = self._load(db, project_id, observation_id)
+            observation.plant_ids = list(dict.fromkeys(link.plant_ids))
+            observation.linked_at = now if link.plant_ids else None
+            observation.processed_at = (observation.processed_at or now) if link.processed else None
+            self._save(db, observation)
+        return observation
+
+    def record_changes(
+        self,
+        project: Project,
+        links: Mapping[str, Iterable[str]],
+        processed_ids: Iterable[str],
+        read_at: datetime,
+    ) -> None:
+        """Après la mise à jour du jardin, relie les relevés et marque ceux qui sont traités.
+
+        `read_at` est l'heure où les relevés ont été lus : une correction faite ensuite n'est pas
+        dans le jardin et reste à vérifier.
+        """
+        known = {plant.id for plant in project.inventory.plants}
+        processed = set(processed_ids)
+        with self._store.transaction() as db:
+            for key in processed | links.keys():
+                try:
+                    observation = self._load(db, project.id, key)
+                except NotFoundError:
+                    # Supprimé depuis la proposition.
+                    continue
+                kept = [plant_id for plant_id in observation.plant_ids if plant_id in known]
+                observation.plant_ids = list(dict.fromkeys([*kept, *links.get(key, [])]))
+                observation.linked_at = read_at if observation.plant_ids else None
+                if key in processed:
+                    observation.processed_at = datetime.now(UTC)
+                self._save(db, observation)
 
     def audio_path(self, observation: Observation) -> Path:
         if observation.audio is None:
@@ -277,25 +335,65 @@ class ObservationStore:
             self._save(db, current)
 
 
-def _describe_position(position: ObservationPosition, georeference: Georeference | None) -> str:
+def _place(
+    position: ObservationPosition, georeference: Georeference | None
+) -> tuple[Point | None, str]:
+    """Place du téléphone sur le plan, si elle est connue, et sa description."""
     accuracy = f"à ± {position.accuracy_m:.0f} m"
     if georeference is None:
-        return f"GPS enregistré, {accuracy}, mais jardin non calé : place inconnue sur le plan"
+        reason = "mais jardin non calé : place inconnue sur le plan"
+        return None, f"GPS enregistré, {accuracy}, {reason}"
     try:
         point = GeoPoint(latitude_deg=position.latitude_deg, longitude_deg=position.longitude_deg)
     except ValidationError:
-        return "GPS hors de la zone couverte : place inconnue sur le plan"
+        return None, "GPS hors de la zone couverte : place inconnue sur le plan"
     [(x, y)] = locate(georeference, [point])
-    return f"téléphone sur le plan : x = {x:.1f} m, y = {y:.1f} m, {accuracy}"
+    return (x, y), f"téléphone sur le plan : x = {x:.1f} m, y = {y:.1f} m, {accuracy}"
+
+
+DIRECTION_SOURCES = {
+    "photo": "lue dans la photo",
+    "compass": "boussole du téléphone",
+    "manual": "réglée à la main",
+}
+
+
+def _describe_aim(observation: Observation, origin: Point | None, project: Project) -> list[str]:
+    lines = []
+    direction, distance_m = observation.direction, observation.distance_m
+    if direction:
+        lines.append(
+            f"  direction de la plante : {direction.azimuth_deg:.0f}° dans le sens horaire depuis"
+            f" le nord ({DIRECTION_SOURCES[direction.source]})"
+        )
+    if distance_m:
+        lines.append(f"  distance entre le téléphone et la plante : {distance_m:.1f} m")
+    if direction and distance_m and origin and project.plan:
+        # Même calcul que `aimAt` dans l'interface.
+        angle = radians(project.plan.parcel.north_angle_deg + direction.azimuth_deg)
+        x, y = origin[0] + distance_m * sin(angle), origin[1] + distance_m * cos(angle)
+        lines.append(f"  place estimée de la plante : x = {x:.1f} m, y = {y:.1f} m")
+    return lines
+
+
+def _describe_links(observation: Observation, project: Project) -> str:
+    names = {plant.id: plant.name for plant in project.inventory.plants}
+    linked = ", ".join(
+        f"{key} (« {names[key]} »)" if key in names else f"{key} (retirée du plan)"
+        for key in observation.plant_ids
+    )
+    check = " · à vérifier : relevé corrigé depuis" if observation.outdated else ""
+    return f"  déjà relié à : {linked}{check}"
 
 
 def describe(
     observation: Observation,
     observations: "ObservationStore",
     georeference: Georeference | None,
+    project: Project,
 ) -> str:
     """Résumé lisible par Claude. Position en mètres sur le plan, jamais en latitude/longitude."""
-    key, project = observation.observation_id, observation.project_id
+    key = observation.observation_id
     lines = [f"- {key} · {observation.captured_at.astimezone():%d/%m/%Y %H:%M}"]
     if observation.processed_at:
         lines[0] += " · traité"
@@ -305,7 +403,7 @@ def describe(
         status = {"pending": "(transcription en attente)", "failed": "(transcription en échec)"}
         lines.append(f"  mémo : {status.get(transcript.status) or transcript.text or '(silence)'}")
     for photo in observation.photos:
-        lines.append(f"  photo : {observations.photo_path(project, key, photo.id)}")
+        lines.append(f"  photo : {observations.photo_path(project.id, key, photo.id)}")
         if correction := observation.corrections.get(photo.id):
             latin = f" ({correction.latin_name})" if correction.latin_name else ""
             lines.append(f"    espèce corrigée par l'utilisateur : {correction.name}{latin}")
@@ -315,6 +413,11 @@ def describe(
                 for item in identification.species
             )
             lines.append(f"    Pl@ntNet : {species or 'aucune espèce reconnue'}")
+    origin = None
     if observation.position:
-        lines.append(f"  {_describe_position(observation.position, georeference)}")
+        origin, place = _place(observation.position, georeference)
+        lines.append(f"  {place}")
+    lines += _describe_aim(observation, origin, project)
+    if observation.plant_ids:
+        lines.append(_describe_links(observation, project))
     return "\n".join(lines)

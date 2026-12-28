@@ -141,6 +141,20 @@ export function sunDirection(
   return [flat * Math.sin(angle), Math.sin(elevation), -flat * Math.cos(angle)];
 }
 
+/** Point visé sur le plan, avec un azimut horaire depuis le nord, comme pour le soleil. */
+export function aimAt(
+  [x, y]: Point,
+  azimuthDeg: number,
+  distanceM: number,
+  northAngleDeg: number,
+): Point {
+  const angle = ((northAngleDeg + azimuthDeg) * Math.PI) / 180;
+  return [x + distanceM * Math.sin(angle), y + distanceM * Math.cos(angle)];
+}
+
+/** Degré entier dans [0, 360[. */
+export const wholeDegrees = (angle: number) => ((Math.round(angle) % 360) + 360) % 360;
+
 /** Pas de grille « rond » (1, 2 ou 5 × 10ⁿ) donnant au plus `maxLines` intervalles. */
 export function gridStep(extent: number, maxLines = 12): number {
   const raw = extent / maxLines;

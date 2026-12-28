@@ -25,7 +25,15 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 
 from app.catalog import CATALOG, SPECIES
-from app.models import Inventory, ObjectId, ParcelInput, Plant, Project, Watercourse
+from app.models import (
+    Inventory,
+    ObjectId,
+    Observation,
+    ParcelInput,
+    Plant,
+    Project,
+    Watercourse,
+)
 from app.observations import ObservationStore, describe
 from app.store import ConflictError, Store
 from app.terrain import describe_georeference
@@ -90,6 +98,8 @@ class PlantChange(BaseModel):
     height_m: float
     crown_diameter_m: float
     confidence: float
+    # Relevés qui montrent cette plante.
+    observation_ids: list[str]
 
 
 class PathPoint(BaseModel):
@@ -153,6 +163,10 @@ class GardenProposal(BaseModel):
     # Tous les ruisseaux du plan corrigé ; absent si aucun ne change.
     watercourses: list[Watercourse] | None = None
     observation_ids: list[str]
+    # Par identifiant de relevé, les plantes à lui relier.
+    links: dict[str, list[str]] = {}
+    # Heure où Claude a reçu les relevés.
+    read_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     changes: list[str]
 
 
@@ -218,7 +232,9 @@ def _describe_change(old: Plant | None, new: Plant) -> str:
         details.append(f"déplacée en ({x} ; {y})")
     if old.confidence != new.confidence:
         details.append(f"confiance {old.confidence:.0%} → {new.confidence:.0%}")
-    return f"Modifier « {old.name} » : {', '.join(details) or 'aucun changement'}"
+    if not details:
+        return f"Garder « {old.name} » sans changement"
+    return f"Modifier « {old.name} » : {', '.join(details)}"
 
 
 def _stream_size(stream: Watercourse) -> str:
@@ -271,27 +287,35 @@ def _change_streams(project: Project, answer: Answer) -> tuple[list[Watercourse]
     return ParcelInput(**others, watercourses=list(streams.values())).watercourses, changes
 
 
-def build_proposal(project: Project, answer: Answer) -> GardenProposal:
+def build_proposal(
+    project: Project, answer: Answer, observations: list[Observation], read_at: datetime
+) -> GardenProposal:
     """Vérifie la réponse de Claude avec les mêmes contrats qu'une saisie à la main."""
+    pending = {item.observation_id for item in observations if item.to_process}
     known = {plant.id: plant for plant in project.inventory.plants}
     asked = [change.id for change in answer.plants if change.id] + answer.removed_plant_ids
     if unknown := [key for key in asked if key not in known]:
         raise AssistantError(f"La proposition cite une plante inconnue : {', '.join(unknown)}.")
     if len(set(asked)) != len(asked):
         raise AssistantError("La proposition modifie deux fois la même plante.")
-    numbers = iter(range(1, len(known) + len(answer.plants) + 1))
+    # Un relevé peut citer une plante retirée : son identifiant ne resservira pas.
+    taken = known.keys() | {key for item in observations for key in item.plant_ids}
+    free = (key for n in count(1) if (key := f"claude-{n}") not in taken)
     plants, changes = [], []
+    links: dict[str, list[str]] = {}
     try:
         for change in answer.plants:
-            key = change.id or next(f"claude-{n}" for n in numbers if f"claude-{n}" not in known)
+            key = change.id or next(free)
             plant = Plant(
                 id=key,
                 position_m=(change.x_m, change.y_m),
                 source="manual",
-                **change.model_dump(exclude={"id", "x_m", "y_m"}),
+                **change.model_dump(exclude={"id", "x_m", "y_m", "observation_ids"}),
             )
             plants.append(plant)
             changes.append(_describe_change(known.get(change.id), plant))
+            for observation_id in pending.intersection(change.observation_ids):
+                links.setdefault(observation_id, []).append(key)
         watercourses, stream_changes = _change_streams(project, answer)
         proposal = GardenProposal(
             project_id=project.id,
@@ -299,7 +323,9 @@ def build_proposal(project: Project, answer: Answer) -> GardenProposal:
             plants=plants,
             removed_plant_ids=answer.removed_plant_ids,
             watercourses=watercourses,
-            observation_ids=answer.observation_ids,
+            observation_ids=[key for key in answer.observation_ids if key in pending],
+            links=links,
+            read_at=read_at,
             changes=changes
             + [f"Retirer « {known[key].name} »" for key in answer.removed_plant_ids]
             + stream_changes,
@@ -340,14 +366,22 @@ validera avec un bouton.
 - `code` : il demande une amélioration de l'application. Lis CLAUDE.md et le code concerné, puis \
 donne dans `reply` ta compréhension, un plan numéroté et ce qu'il verra. Il validera avec un bouton.
 
-`observation_ids` : les relevés que ta proposition traite, sinon vide.
+`observation_ids` : les relevés que ta proposition traite, sinon vide. Dans chaque plante, \
+`observation_ids` cite les relevés qui la montrent : l'application les relie. Si un relevé montre \
+une plante déjà sur le plan et juste, mets-la dans `plants` sans rien y changer, pour la relier.
+Un relevé « à vérifier » a été corrigé après le placement de sa plante : propose de modifier cette \
+plante, pas d'en ajouter une autre.
 
 Positions en mètres dans le repère du plan (x vers la droite, y vers le haut ; le nord est à \
 {north}° dans le sens horaire depuis y). Un relevé donne la place du téléphone sur le plan, à la \
 précision indiquée : c'est celle du photographe, pas de la plante. Un repère cité (« à 3 m au \
-nord du bouleau ») passe avant elle. Sinon, décale-la si la distance et la direction sont dites, \
-ou prends-la telle quelle en disant que la place est approximative. Au-delà de ± 10 m, ou loin du \
-contour, signale-le et demande un repère. Sans place ni repère, demande-le au lieu d'inventer.
+nord du bouleau ») passe avant elle. Sinon, prends la « place estimée de la plante », calculée \
+avec la direction et la distance du relevé. Réglée à la main, la direction est la plus sûre ; lue \
+dans la photo ou à la boussole, elle a déjà été fausse de 75 à 105° sur ce terrain : compare-la à \
+la photo et au plan, et signale un doute. Sans place estimée, décale la place du téléphone si la \
+distance et la direction sont dites, ou prends-la telle quelle en disant que la place est \
+approximative. Au-delà de ± 10 m, ou loin du contour, signale-le et demande un \
+repère. Sans place ni repère, demande-le au lieu d'inventer.
 Calage GPS du jardin : {georeference}
 Traite les relevés par lots de 10 plantes au plus : dis combien il en reste, et ne mets dans \
 `observation_ids` que ceux que le lot traite en entier. Avant d'ajouter une plante, cherche un \
@@ -568,9 +602,9 @@ class Assistant:
             return state
 
     def _discuss(self, project: Project, text: str, session_id: str | None) -> None:
-        pending = [
-            item for item in self._observations.list(project.id) if item.processed_at is None
-        ]
+        read_at = datetime.now(UTC)
+        observations = self._observations.list(project.id)
+        pending = [item for item in observations if item.to_process]
         parcel = project.plan.parcel if project.plan else None
         georeference = self._store.georeference(project.id)
         if georeference:
@@ -598,7 +632,7 @@ class Assistant:
             garden=json.dumps(garden, ensure_ascii=False),
             species=", ".join(f"{s.id} ({s.name}, {s.kind})" for s in CATALOG),
             observations="\n".join(
-                describe(item, self._observations, georeference) for item in pending
+                describe(item, self._observations, georeference, project) for item in pending
             )
             or "aucun",
             text=text,
@@ -608,10 +642,8 @@ class Assistant:
         )
         update: dict[str, Any] = {"plan_ready": answer.kind == "code"}
         if answer.kind == "garden":
-            known = {item.observation_id for item in pending}
-            answer.observation_ids = [key for key in answer.observation_ids if key in known]
             try:
-                update["garden"] = build_proposal(project, answer)
+                update["garden"] = build_proposal(project, answer, observations, read_at)
             except AssistantError as error:
                 update["error"] = f"{error} Demandez-lui de corriger."
         self._update(
@@ -648,14 +680,15 @@ class Assistant:
             if proposal is None:
                 raise ConflictError("Aucune proposition à appliquer.")
             project = self._store.get(proposal.project_id)
-            self._store.set_inventory(
+            updated = self._store.set_inventory(
                 project.id,
                 merge_inventory(project, proposal),
                 watercourses=proposal.watercourses,
                 expected_revision=proposal.revision,
             )
-            for key in proposal.observation_ids:
-                self._observations.set_processed(project.id, key, processed=True)
+            self._observations.record_changes(
+                updated, proposal.links, proposal.observation_ids, proposal.read_at
+            )
             text = f"Jardin mis à jour : {len(proposal.changes)} changement(s)."
             return self._update(garden=None, messages=self._say("claude", text))
 

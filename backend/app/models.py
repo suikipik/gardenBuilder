@@ -509,7 +509,31 @@ class ObservationPosition(BaseModel):
     measured_at: AwareDatetime
 
 
-class ObservationInput(BaseModel):
+class ObservationDirection(BaseModel):
+    """Direction de la prise de vue : du téléphone vers la plante."""
+
+    # Dans le sens horaire depuis le nord.
+    azimuth_deg: Annotated[FiniteFloat, Field(ge=0, lt=360)]
+    # Lue dans la photo, mesurée par la boussole du téléphone ou réglée à la main.
+    source: Literal["photo", "compass", "manual"]
+
+
+class ObservationAim(BaseModel):
+    """Où se trouve la plante, vue du téléphone. Modifiable après l'envoi."""
+
+    direction: ObservationDirection | None = None
+    distance_m: Annotated[FiniteFloat, Field(gt=0, le=200)] | None = None
+
+
+class PlantLinkInput(BaseModel):
+    """Plantes du jardin tirées d'un relevé, choisies par l'utilisateur."""
+
+    plant_ids: Annotated[list[ObjectId], Field(max_length=100)]
+    # Faux : le relevé reste à traiter.
+    processed: bool
+
+
+class ObservationInput(ObservationAim):
     schema_version: Literal["1.0"] = "1.0"
     captured_at: AwareDatetime
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)] = ""
@@ -569,3 +593,20 @@ class Observation(ObservationInput):
     corrections: dict[str, SpeciesCorrection] = {}
     # Renseigné quand le jardin a été mis à jour d'après ce relevé.
     processed_at: datetime | None = None
+    # Plantes de l'inventaire tirées de ce relevé. L'une d'elles peut avoir été retirée depuis.
+    plant_ids: list[str] = []
+    # Moment où ces plantes correspondaient au relevé : une correction plus récente reste à voir.
+    linked_at: datetime | None = None
+    # Dernier changement d'espèce, de direction ou de distance après l'envoi.
+    edited_at: datetime | None = None
+
+    @property
+    def outdated(self) -> bool:
+        """Corrigé depuis que ses plantes ont été placées."""
+        if not self.plant_ids or self.linked_at is None or self.edited_at is None:
+            return False
+        return self.edited_at > self.linked_at
+
+    @property
+    def to_process(self) -> bool:
+        return self.processed_at is None or self.outdated

@@ -90,9 +90,9 @@ const NEARBY_M = 100;
 const networkMessage = (cause: unknown) =>
   cause instanceof ApiError ? cause.message : "Le Mac ne répond pas.";
 
-const dots = (points: Point[]) => points.map(([x, y]) => `M${x} ${-y}h0`).join("");
+export const dots =(points: Point[]) => points.map(([x, y]) => `M${x} ${-y}h0`).join("");
 
-function isNear([x, y]: Point, boundary: Point[]): boolean {
+export function isNear([x, y]: Point, boundary: Point[]): boolean {
   const xs = boundary.map(([each]) => each);
   const ys = boundary.map(([, each]) => each);
   return (

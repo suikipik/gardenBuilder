@@ -26,9 +26,11 @@ from app.models import (
     LocateInput,
     Name,
     Observation,
+    ObservationAim,
     ObservationInput,
     Overview,
     PlanInput,
+    PlantLinkInput,
     Point,
     Project,
     ProjectInput,
@@ -66,7 +68,7 @@ from app.terrain import (
 from app.transcription import TranscriptionWorker, available_loader
 from app.worker import RenderWorker
 
-API_VERSION = "0.16.0"
+API_VERSION = "0.17.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -303,6 +305,18 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     @app.delete("/api/projects/{project_id}/observations/{observation_id}", status_code=204)
     def delete_observation(project_id: str, observation_id: str) -> None:
         observations.delete(project_id, observation_id)
+
+    @app.put("/api/projects/{project_id}/observations/{observation_id}/aim")
+    def put_observation_aim(
+        project_id: str, observation_id: str, aim: ObservationAim
+    ) -> Observation:
+        return observations.set_aim(project_id, observation_id, aim)
+
+    @app.put("/api/projects/{project_id}/observations/{observation_id}/plants")
+    def put_observation_plants(
+        project_id: str, observation_id: str, link: PlantLinkInput
+    ) -> Observation:
+        return observations.set_plants(project_id, observation_id, link)
 
     @app.get("/api/projects/{project_id}/observations/{observation_id}/photos/{photo_id}")
     def get_observation_photo(project_id: str, observation_id: str, photo_id: str) -> FileResponse:

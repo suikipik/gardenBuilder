@@ -1,8 +1,19 @@
 /** Relevés gardés dans le téléphone (IndexedDB) jusqu'à ce que le Mac confirme leur réception. */
-import { ApiError, type ObservationInput, sendObservation } from "./api";
+import {
+  ApiError,
+  type ObservationDirection,
+  type ObservationInput,
+  sendObservation,
+} from "./api";
 
 export interface Draft {
   photos: Blob[];
+  /** Direction lue dans chaque photo ; absent des brouillons plus anciens. */
+  azimuths?: (number | null)[];
+  /** Direction réglée par l'utilisateur ; elle passe avant celle des photos. */
+  direction?: ObservationDirection | null;
+  /** Telle que saisie, en mètres. */
+  distance?: string;
   audio: Blob | null;
   note: string;
 }

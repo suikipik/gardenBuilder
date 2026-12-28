@@ -37,16 +37,16 @@ def main(arguments: list[str] | None = None) -> None:
         print(f"{len(options.done)} relevé(s) marqué(s) comme traité(s).")
         return
 
-    shown = [(project, item) for project, item in found if options.all or not item.processed_at]
+    shown = [(project, item) for project, item in found if options.all or item.to_process]
     if not shown:
         print("Aucun relevé à traiter.")
-    current = georeference = None
+    garden = georeference = None
     for project, item in shown:
-        if project.id != current:
-            current = project.id
+        if garden is None or project.id != garden.id:
+            garden = store.get(project.id)
             georeference = store.georeference(project.id)
             print(f"\n{project.name} ({project.id})")
-        print(describe(item, observations, georeference))
+        print(describe(item, observations, georeference, garden))
 
 
 if __name__ == "__main__":

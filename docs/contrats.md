@@ -112,11 +112,16 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - `transcript` : `pending`, `completed` ou `failed`. Whisper tourne sur le Mac. Sans le groupe `voice`, le mémo reste en attente ; un échec est retenté au démarrage suivant.
 - `identifications` : par identifiant de photo, les 3 meilleures espèces de Pl@ntNet (`name` français ou `null`, `latin_name`, `score` de 0 à 1), l'heure et `remaining_requests`, le quota restant s'il est donné. Liste vide : aucune espèce reconnue. Ce sont des propositions : elles ne changent pas l'inventaire.
 - `corrections` : par identifiant de photo, l'espèce donnée par l'utilisateur (`name`, `latin_name` ou `null`, `corrected_at`). Elle passe avant `identifications`, qui reste intact, et ne change pas l'inventaire.
+- `direction` (facultatif) : `azimuth_deg`, dans le sens horaire depuis le nord, du téléphone vers la plante, et `source` : `photo` (lue dans l'EXIF par le téléphone avant la réduction ; seul cet angle est envoyé), `compass` (boussole du téléphone) ou `manual`. Nord magnétique et nord géographique ne sont pas distingués.
+- `distance_m` (facultatif) : distance saisie entre le téléphone et la plante. Avec la position, la direction et `north_angle_deg`, elle donne la place estimée de la plante, calculée à l'affichage et pour Claude, jamais enregistrée.
 - `processed_at` : le jardin a été mis à jour d'après ce relevé.
+- `plant_ids` et `linked_at` : plantes de l'inventaire tirées du relevé, et moment où elles lui correspondaient. `edited_at` : dernier changement d'espèce, de direction ou de distance après l'envoi. Le relevé est « à vérifier » si une plante reliée n'est plus dans l'inventaire ou si `edited_at` dépasse `linked_at` ; dans ce second cas, il est de nouveau transmis à Claude.
 
 `POST …/observations/{observation_id}/photos/{photo_id}/identify` envoie cette image seule à Pl@ntNet, un service extérieur, sans position, note, mémo ni nom. Un appel fait au plus une demande, sans nouvel essai ; une photo déjà identifiée n'est pas renvoyée. Un échec n'est pas enregistré.
 
 `PUT …/photos/{photo_id}/species` enregistre ou remplace la correction, `DELETE` l'efface. Rien n'est envoyé à Pl@ntNet.
+
+`PUT …/observations/{observation_id}/aim` remplace `direction` et `distance_m`. `PUT …/observations/{observation_id}/plants` remplace `plant_ids` et dit si le relevé est traité (`processed`) ; renvoyer les mêmes plantes confirme qu'elles sont à jour. Aucun des deux ne change l'inventaire ni `revision`.
 
 `PUT /api/plantnet` range la clé dans `data/plantnet.key`, lisible par le seul compte du Mac. `GET` dit seulement si elle existe (`configured`). Elle ne figure dans aucune réponse ni aucun journal.
 
@@ -126,7 +131,7 @@ Une seule conversation avec Claude Code, dans `data/assistant/state.json`. Activ
 
 - `status` : `idle`, `thinking`, `implementing`, `checking` ou `deploying`. Le travail continue si le téléphone se déconnecte.
 - `POST …/messages` : Claude reçoit le plan, l'inventaire et les relevés à traiter. Leur position est en mètres sur le plan, avec la précision du téléphone et l'écart du calage, jamais en latitude et longitude ; sans calage, elle est dite inconnue. Il n'a que des outils de lecture ; la base et le relief lui sont interdits.
-- `garden` : plantes et ruisseaux proposés, validés comme une saisie à la main et liés à une `revision`. `watercourses` contient tous les ruisseaux du plan corrigé, ou `null` si aucun ne change ; contour, zones, échelle et relief ne sont jamais modifiés. `POST …/garden` applique le tout en une seule révision, sauf si le jardin a changé, et marque les relevés comme traités.
+- `garden` : plantes et ruisseaux proposés, validés comme une saisie à la main et liés à une `revision`. `watercourses` contient tous les ruisseaux du plan corrigé, ou `null` si aucun ne change ; contour, zones, échelle et relief ne sont jamais modifiés. `POST …/garden` applique le tout en une seule révision, sauf si le jardin a changé, marque les relevés comme traités et les relie aux plantes qui les citent (`links`).
 - `POST …/code` : implémente le plan validé dans le dossier voisin `…-assistant`, sur une branche `assistant/…`. Le serveur commite et relance lui-même `make check` : lint, types, build et données privées dans le diff.
 - `POST …/code/deploy` : seulement si la vérification passe et que `main` n'a pas bougé. Si la nouvelle version ne démarre pas, la précédente revient et rien n'est poussé. Sinon, `main` est poussée sur GitHub ; un envoi raté est signalé sans annuler le déploiement.
 - `POST …/dictation` : transcrit une demande sans conserver le son.

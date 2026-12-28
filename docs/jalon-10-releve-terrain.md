@@ -26,15 +26,16 @@ Remote Control, la fonction officielle de Claude Code, a d'abord été essayée.
 - **Un relevé ne modifie pas le jardin.** Une photo et une phrase ne suffisent pas à placer une plante sans relecture.
 - **Vie privée.** Photos sans métadonnées, transcription locale, GPS dans la base locale : Claude ne reçoit que des mètres sur le plan, si le jardin est calé. Les photos partent chez Anthropic seulement quand on demande à Claude de les regarder.
 - **Claude propose, l'utilisateur appuie.** Pendant la discussion, Claude n'a aucun outil d'écriture ; ses propositions passent par les contrats de l'application.
-- **Pas de boussole.** Sur les premières photos du terrain, le cap du téléphone était faux de 75 à 105°.
+- **Une boussole à vérifier.** Sur les premières photos du terrain, le cap du téléphone était faux de 75 à 105°. La direction lue dans la photo ou à la boussole est donc une proposition : l'écran dit d'où elle vient, et l'utilisateur la corrige au doigt.
 
 ## Limites
 
 - Le Mac doit être allumé, sur secteur, capot ouvert et connecté.
 - Android et iOS n'envoient rien quand la page est fermée : la rouvrir pour vider la file.
 - Un mémo en cours est perdu si le téléphone ferme la page avant l'arrêt de l'enregistrement.
-- La position du relevé n'apparaît pas sur le plan.
+- Une seule direction et une seule distance par relevé. Sa position apparaît sur un mini-plan dans le relevé, pas sur le plan du jardin.
+- Android peut retirer la direction des métadonnées de la photo ; elle se règle alors à la main.
 
 ## Suite possible
 
-Afficher les relevés sur le plan, avec leur cercle de précision. Le calage GPS du jardin, gardé depuis la page « Contours et repères », le permet désormais. Ensuite viendra l'assistant qui guide les prises de vue.
+Afficher tous les relevés sur le plan du jardin, avec leur cercle de précision. Le calage GPS du jardin, gardé depuis la page « Contours et repères », le permet désormais. Ensuite viendra l'assistant qui guide les prises de vue.
