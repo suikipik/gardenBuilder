@@ -7,14 +7,23 @@ import {
   listSpecies,
   locatePoints,
   type ObservationPosition,
+  type ParcelInput,
   type Project,
   saveInventory,
   savePlan,
   type Species,
+  type Watercourse,
   type Zone,
 } from "./api";
 import { measurePosition, toPosition } from "./capture";
-import { area, type Point, selfIntersects } from "./geometry";
+import {
+  area,
+  marksAlong,
+  offsetPath,
+  pathLength,
+  type Point,
+  selfIntersects,
+} from "./geometry";
 import { GeoreferencePanel } from "./GeoreferencePanel";
 import { within } from "./InventoryEditor";
 import { formatNumber, letter, ZONE_LABELS } from "./labels";
@@ -22,21 +31,38 @@ import { PlanView } from "./PlanView";
 import { usePosition } from "./usePosition";
 import { useStored } from "./useStored";
 
-type TraceKind = "pond" | "bed" | "woodland" | "tree";
+type TraceKind = "pond" | "bed" | "woodland" | "stream" | "tree";
 
 const KINDS: { kind: TraceKind; label: string }[] = [
   { kind: "pond", label: "Mare" },
   { kind: "bed", label: "Massif" },
   { kind: "woodland", label: "Bosquet" },
+  { kind: "stream", label: "Ruisseau" },
   { kind: "tree", label: "Arbre" },
 ];
 const labelOf = (kind: TraceKind) => KINDS.find((each) => each.kind === kind)!.label;
 
-/** Contour ou arbre en cours. Son identifiant devient celui de l'objet ajouté au jardin. */
+/** Contour, rive ou arbre en cours. Son identifiant devient celui de l'objet ajouté au jardin. */
 interface Trace {
   id: string;
   kind: TraceKind;
   points: ObservationPosition[];
+  /** Pour un ruisseau : sens de la marche, rive suivie en regardant vers l'aval, largeur saisie. */
+  walk?: "downstream" | "upstream";
+  bank?: "right" | "left";
+  width?: string;
+}
+
+const widthOf = ({ width = "1" }: Trace) => width;
+
+/** Milieu du ruisseau, de l'amont vers l'aval ; vide tant qu'il manque un choix ou un point. */
+function streamPath(trace: Trace, positions: Point[]): Point[] {
+  const { kind, walk, bank } = trace;
+  if (kind !== "stream" || !walk || !bank || !within(widthOf(trace), 100)) return [];
+  const downstream = walk === "upstream" ? [...positions].reverse() : positions;
+  // Vu vers l'aval, l'eau est à gauche de la rive droite.
+  const half = Number(widthOf(trace)) / 2;
+  return offsetPath(downstream, bank === "right" ? half : -half);
 }
 
 const newTrace = (kind: TraceKind): Trace => ({ id: crypto.randomUUID(), kind, points: [] });
@@ -66,6 +92,29 @@ const networkMessage = (cause: unknown) =>
 
 const dots = (points: Point[]) => points.map(([x, y]) => `M${x} ${-y}h0`).join("");
 
+const svgPoints = (points: Point[]) => points.map(([x, y]) => `${x},${-y}`).join(" ");
+
+/** Ruisseau à sa largeur, avec des flèches de `arrow` mètres dans le sens de l'eau. */
+function StreamPreview({ path, width, arrow }: { path: Point[]; width: number; arrow: number }) {
+  return (
+    <>
+      <polyline
+        className="stream"
+        points={svgPoints(path)}
+        style={{ strokeWidth: width, vectorEffect: "none" }}
+      />
+      {marksAlong(path, arrow * 4).map(({ at: [x, y], angleDeg }, index) => (
+        <path
+          key={index}
+          className="flow"
+          transform={`translate(${x} ${-y}) rotate(${-angleDeg}) scale(${arrow / 2})`}
+          d="M1 0L-1 0.8L-0.5 0L-1 -0.8Z"
+        />
+      ))}
+    </>
+  );
+}
+
 function isNear([x, y]: Point, boundary: Point[]): boolean {
   const xs = boundary.map(([each]) => each);
   const ys = boundary.map(([, each]) => each);
@@ -80,26 +129,48 @@ function isNear([x, y]: Point, boundary: Point[]): boolean {
 /** Ajoute l'objet au jardin tout juste relu ; un envoi répété ne le duplique pas. */
 type Change = (project: Project) => Promise<Project>;
 
+function saveParcel({ id, plan }: Project, change: Partial<ParcelInput>): Promise<Project> {
+  const { calibration, parcel } = plan!;
+  return savePlan(id, {
+    calibration,
+    parcel: {
+      schema_version: "1.0",
+      units: "m",
+      north_angle_deg: parcel.north_angle_deg,
+      boundary: parcel.boundary,
+      watercourses: parcel.watercourses,
+      zones: parcel.zones,
+      ...change,
+    },
+  });
+}
+
 function addZone(zone: Zone, replacedId?: string): Change {
   return (project) => {
-    const { calibration, parcel } = project.plan!;
+    const { zones } = project.plan!.parcel;
     const id = replacedId ?? zone.id;
-    const old = parcel.zones.find((each) => each.id === id);
+    const old = zones.find((each) => each.id === id);
     if (replacedId && !old) throw new Error("La zone à remplacer n'existe plus.");
     // Une zone remplacée garde ses autres réglages, comme la hauteur d'eau.
     const next = old ? { ...old, polygon: zone.polygon } : zone;
-    return savePlan(project.id, {
-      calibration,
-      parcel: {
-        schema_version: "1.0",
-        units: "m",
-        north_angle_deg: parcel.north_angle_deg,
-        boundary: parcel.boundary,
-        watercourses: parcel.watercourses,
-        zones: old
-          ? parcel.zones.map((each) => (each.id === id ? next : each))
-          : [...parcel.zones, next],
-      },
+    return saveParcel(project, {
+      zones: old ? zones.map((each) => (each.id === id ? next : each)) : [...zones, next],
+    });
+  };
+}
+
+function addStream(stream: Watercourse, replacedId?: string): Change {
+  return (project) => {
+    const { watercourses } = project.plan!.parcel;
+    const id = replacedId ?? stream.id;
+    const old = watercourses.find((each) => each.id === id);
+    if (replacedId && !old) throw new Error("Le ruisseau à remplacer n'existe plus.");
+    // Un ruisseau remplacé garde sa hauteur d'eau.
+    const next = old ? { ...old, path: stream.path, width_m: stream.width_m } : stream;
+    return saveParcel(project, {
+      watercourses: old
+        ? watercourses.map((each) => (each.id === id ? next : each))
+        : [...watercourses, next],
     });
   };
 }
@@ -133,17 +204,63 @@ function addTree(
   };
 }
 
+interface StreamFieldsProps {
+  trace: Trace;
+  busy: boolean;
+  onChange: (change: Partial<Trace>) => void;
+}
+
+/** Choix propres au ruisseau, modifiables sans reprendre les points, même sans réseau. */
+function StreamFields({ trace, busy, onChange }: StreamFieldsProps) {
+  const choice = (label: string, pressed: boolean, change: Partial<Trace>) => (
+    <button type="button" aria-pressed={pressed} disabled={busy} onClick={() => onChange(change)}>
+      {label}
+    </button>
+  );
+  return (
+    <>
+      <div className="toolbar" role="group" aria-label="Sens de votre marche">
+        {choice("Je descends le courant", trace.walk === "downstream", { walk: "downstream" })}
+        {choice("Je remonte le courant", trace.walk === "upstream", { walk: "upstream" })}
+      </div>
+      <div className="toolbar" role="group" aria-label="Rive où vous marchez">
+        {choice("Rive gauche", trace.bank === "left", { bank: "left" })}
+        {choice("Rive droite", trace.bank === "right", { bank: "right" })}
+      </div>
+      <p className="hint">
+        La rive se choisit en regardant vers l'aval, là où va l'eau, même si vous remontez.
+      </p>
+      <p>
+        <label>
+          Largeur du ruisseau (m)
+          <input
+            type="number"
+            min="0"
+            max="100"
+            step="any"
+            value={widthOf(trace)}
+            disabled={busy}
+            onChange={(event) => onChange({ width: event.target.value })}
+          />
+        </label>
+      </p>
+    </>
+  );
+}
+
 interface AddFormProps {
   garden: Garden;
   trace: Trace;
   /** Position de chaque point sur le plan. */
   positions: Point[];
+  /** Milieu du ruisseau, s'il est prêt. */
+  stream: Point[];
   busy: boolean;
   onAdd: (change: Change) => void;
 }
 
 /** Derniers choix avant « Ajouter au plan ». */
-function AddForm({ garden, trace, positions, busy, onAdd }: AddFormProps) {
+function AddForm({ garden, trace, positions, stream, busy, onAdd }: AddFormProps) {
   const { kind } = trace;
   const trees = garden.catalog.filter((species) => species.kind === "tree");
   const [species, setSpecies] = useState(
@@ -151,33 +268,53 @@ function AddForm({ garden, trace, positions, busy, onAdd }: AddFormProps) {
   );
   const [height, setHeight] = useState(String(species.default_height_m));
   const [crown, setCrown] = useState(String(species.default_crown_diameter_m));
-  /** Zone à remplacer, ou « new ». Vide tant que la personne n'a pas choisi. */
+  /** Zone ou ruisseau à remplacer, ou « new ». Vide tant que la personne n'a pas choisi. */
   const [target, setTarget] = useState("");
 
-  const sameKind = garden.project
-    .plan!.parcel.zones.map((zone, index) => ({ ...zone, letter: letter(index) }))
-    .filter((zone) => zone.type === kind);
-  const crossed = kind !== "tree" && selfIntersects(positions);
+  const { zones, watercourses } = garden.project.plan!.parcel;
+  const sameKind =
+    kind === "stream"
+      ? watercourses.map(({ id, path }, index) => ({
+          id,
+          mark: letter(zones.length + index),
+          size: `${formatNumber(pathLength(path))} m de long`,
+        }))
+      : zones
+          .map(({ id, type, polygon }, index) => ({
+            id,
+            type,
+            mark: letter(index),
+            size: `${formatNumber(area(polygon))} m²`,
+          }))
+          .filter(({ type }) => type === kind);
+  const crossed = kind !== "tree" && kind !== "stream" && selfIntersects(positions);
 
   let issue = "";
   if (kind === "tree") {
     if (!within(height, 80)) issue = "Indiquez une hauteur entre 0 et 80 m.";
     else if (!within(crown, 60)) issue = "Indiquez une couronne entre 0 et 60 m.";
+  } else if (kind === "stream") {
+    if (positions.length < 2) issue = "Il faut au moins 2 points.";
+    else if (!trace.walk) issue = "Indiquez si vous descendez ou remontez le courant.";
+    else if (!trace.bank) issue = "Indiquez la rive où vous marchez.";
+    else if (!within(widthOf(trace), 100)) issue = "Indiquez une largeur entre 0 et 100 m.";
+    else if (!stream.length) issue = "Les points sont confondus : prenez-en un plus loin.";
   } else if (positions.length < 3) issue = "Il faut au moins 3 points.";
-  else if (!crossed && sameKind.length > 0 && !target) issue = "Choisissez : remplacer ou créer.";
+  if (!issue && !crossed && sameKind.length > 0 && !target) {
+    issue = "Choisissez : remplacer ou créer.";
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    const replacedId = target && target !== "new" ? target : undefined;
     if (kind === "tree") {
       const id = `plant-${trace.id}`;
       onAdd(addTree(id, species, positions[0]!, Number(height), Number(crown)));
+    } else if (kind === "stream") {
+      const width = Number(widthOf(trace));
+      onAdd(addStream({ id: `stream-${trace.id}`, path: stream, width_m: width }, replacedId));
     } else {
-      onAdd(
-        addZone(
-          { id: `zone-${trace.id}`, type: kind, polygon: positions },
-          target && target !== "new" ? target : undefined,
-        ),
-      );
+      onAdd(addZone({ id: `zone-${trace.id}`, type: kind, polygon: positions }, replacedId));
     }
   }
 
@@ -230,7 +367,18 @@ function AddForm({ garden, trace, positions, busy, onAdd }: AddFormProps) {
         </>
       ) : (
         <>
-          {positions.length > 2 && <p>Surface du tracé : {formatNumber(area(positions))} m²</p>}
+          {stream.length > 0 && (
+            <p>
+              Longueur du ruisseau : {formatNumber(pathLength(stream))} m. Les flèches montrent le
+              sens de l'eau.
+            </p>
+          )}
+          {selfIntersects(stream, false) && (
+            <p role="alert">Le ruisseau se croise. Vérifiez l'aperçu avant de l'ajouter.</p>
+          )}
+          {kind !== "stream" && positions.length > 2 && (
+            <p>Surface du tracé : {formatNumber(area(positions))} m²</p>
+          )}
           {crossed && (
             <p role="alert">
               Le contour se croise. Annulez le dernier point, ou continuez si le tour n'est pas fini.
@@ -238,15 +386,17 @@ function AddForm({ garden, trace, positions, busy, onAdd }: AddFormProps) {
           )}
           {sameKind.length > 0 && (
             <label>
-              {ZONE_LABELS[kind]} déjà sur le plan
+              {kind === "stream" ? "Ruisseau" : ZONE_LABELS[kind]} déjà sur le plan
               <select value={target} onChange={(event) => setTarget(event.target.value)}>
                 <option value="" disabled>
                   Choisir…
                 </option>
-                <option value="new">En créer une autre</option>
-                {sameKind.map((zone) => (
-                  <option key={zone.id} value={zone.id}>
-                    Remplacer {zone.letter} ({formatNumber(area(zone.polygon))} m²)
+                <option value="new">
+                  {kind === "stream" ? "En créer un autre" : "En créer une autre"}
+                </option>
+                {sameKind.map(({ id, mark, size }) => (
+                  <option key={id} value={id}>
+                    Remplacer {mark} ({size})
                   </option>
                 ))}
               </select>
@@ -268,7 +418,7 @@ function AddForm({ garden, trace, positions, busy, onAdd }: AddFormProps) {
   );
 }
 
-/** Tour d'une mare, d'un massif ou d'un bosquet au GPS, ou position d'un arbre. */
+/** Au GPS : tour d'une mare, d'un massif ou d'un bosquet, rive d'un ruisseau, position d'un arbre. */
 export function TracePage({ projectId }: { projectId: string }) {
   /** Le premier est en cours ; les suivants ont été mis de côté. */
   const [traces, setTraces] = useStored<Trace[]>(`garden-traces|${projectId}`, () => [
@@ -411,6 +561,7 @@ export function TracePage({ projectId }: { projectId: string }) {
   const positions =
     located?.id === traceId && points.length ? located.positions.slice(0, points.length) : [];
   const complete = located?.points === points && located.georeference === georeference;
+  const stream = streamPath(trace, positions);
   const nearby = here && plan && isNear(here, plan.parcel.boundary) ? here : undefined;
   const kindOf = (id: string) => garden?.catalog.find((each) => each.id === id)?.kind ?? "tree";
   const last = points.at(-1);
@@ -448,8 +599,13 @@ export function TracePage({ projectId }: { projectId: string }) {
       <p className="hint">
         {trace.kind === "tree"
           ? "Placez-vous contre le tronc."
-          : "Faites le tour du bord, dans un seul sens, avec un point tous les 2 à 3 m."}
+          : trace.kind === "stream"
+            ? "Longez la même rive du début à la fin, avec un point tous les 2 à 3 m, surtout dans les virages."
+            : "Faites le tour du bord, dans un seul sens, avec un point tous les 2 à 3 m."}
       </p>
+      {trace.kind === "stream" && (
+        <StreamFields trace={trace} busy={busy} onChange={changeTrace} />
+      )}
       <button type="button" className="primary submit" disabled={busy} onClick={takePoint}>
         {measuring
           ? "Mesure en cours, ne bougez pas…"
@@ -507,10 +663,18 @@ export function TracePage({ projectId }: { projectId: string }) {
             ...plant,
             kind: kindOf(plant.species_id),
           }))}
-          frame={nearby ? [...positions, nearby] : positions}
+          frame={[...positions, ...stream, ...(nearby ? [nearby] : [])]}
         >
-          {trace.kind !== "tree" && positions.length > 1 && (
-            <polygon className="trace" points={positions.map(([x, y]) => `${x},${-y}`).join(" ")} />
+          {stream.length > 0 && (
+            <StreamPreview
+              path={stream}
+              width={Number(widthOf(trace))}
+              arrow={Math.sqrt(area(plan.parcel.boundary)) / 25}
+            />
+          )}
+          {trace.kind === "stream" && <polyline className="trace" points={svgPoints(positions)} />}
+          {trace.kind !== "tree" && trace.kind !== "stream" && positions.length > 1 && (
+            <polygon className="trace" points={svgPoints(positions)} />
           )}
           <path className="trace-dots" d={dots(positions)} />
           {nearby && fix && (
@@ -540,6 +704,7 @@ export function TracePage({ projectId }: { projectId: string }) {
               garden={garden}
               trace={trace}
               positions={positions}
+              stream={stream}
               busy={busy}
               onAdd={add}
             />

@@ -64,13 +64,14 @@ export function centroid(points: Point[]): Point {
   return sum === 0 ? points[0]! : [cx / (3 * sum), cy / (3 * sum)];
 }
 
-/** Vrai si deux côtés non voisins du polygone se coupent. */
-export function selfIntersects(points: Point[]): boolean {
+/** Vrai si deux côtés non voisins du polygone, ou de la ligne ouverte, se coupent. */
+export function selfIntersects(points: Point[], closed = true): boolean {
   const n = points.length;
+  const sides = closed ? n : n - 1;
   const side = (a: Point, b: Point, c: Point) =>
     Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
-  for (let i = 0; i < n; i++) {
-    for (let j = i + 2; j < n; j++) {
+  for (let i = 0; i < sides; i++) {
+    for (let j = i + 2; j < sides; j++) {
       if ((j + 1) % n === i) continue;
       const [a, b] = [points[i]!, points[i + 1]!];
       const [c, d] = [points[j]!, points[(j + 1) % n]!];
@@ -82,6 +83,47 @@ export function selfIntersects(points: Point[]): boolean {
 
 export function pathLength(points: Point[]): number {
   return points.slice(1).reduce((sum, point, i) => sum + distance(points[i]!, point), 0);
+}
+
+/** Ligne parallèle, à gauche dans le sens du tracé ; à droite si `offset` est négatif. */
+export function offsetPath(points: Point[], offset: number): Point[] {
+  const line = points.filter((point, i) => i === 0 || distance(points[i - 1]!, point) > 0);
+  if (line.length < 2) return [];
+  const normals = line.slice(1).map((b, i): Point => {
+    const a = line[i]!;
+    const length = distance(a, b);
+    return [(a[1] - b[1]) / length, (b[0] - a[0]) / length];
+  });
+  return line.map(([x, y], i) => {
+    const before = normals[i - 1] ?? normals[i]!;
+    const after = normals[i] ?? before;
+    // Dans un virage, garde l'écart avec les deux côtés ; un angle très aigu ne fait pas de pointe.
+    const divisor = Math.max(1 + before[0] * after[0] + before[1] * after[1], 0.5);
+    return [
+      round(x + (offset * (before[0] + after[0])) / divisor),
+      round(y + (offset * (before[1] + after[1])) / divisor),
+    ];
+  });
+}
+
+/** Repères répartis le long d'une ligne, avec leur direction en degrés (sens trigonométrique). */
+export function marksAlong(points: Point[], spacing: number): { at: Point; angleDeg: number }[] {
+  const total = pathLength(points);
+  const count = Math.max(1, Math.floor(total / spacing));
+  const marks: { at: Point; angleDeg: number }[] = [];
+  let start = 0;
+  points.slice(1).forEach((b, i) => {
+    const a = points[i]!;
+    const length = distance(a, b);
+    const angleDeg = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+    while (length > 0 && marks.length < count) {
+      const t = ((total * (marks.length + 0.5)) / count - start) / length;
+      if (t > 1) break;
+      marks.push({ at: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], angleDeg });
+    }
+    start += length;
+  });
+  return marks;
 }
 
 /**

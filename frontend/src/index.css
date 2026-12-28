@@ -287,6 +287,18 @@ svg circle {
   stroke-width: 3;
 }
 
+polyline.trace {
+  fill: none;
+}
+
+/* Sens de l'eau sur l'aperçu d'un ruisseau. */
+.flow {
+  fill: #0b3f66;
+  stroke: #fff;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
 /* Points de taille constante à l'écran : un trait sans longueur, aux bouts ronds. */
 .trace-dots {
   fill: none;
