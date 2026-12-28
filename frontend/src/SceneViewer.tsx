@@ -27,9 +27,9 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { type Render, sceneUrl } from "./api";
 import { sunDirection } from "./geometry";
-import { monthLabel, seasonLabel, yearLabel } from "./labels";
+import { phaseLabel, seasonLabel, yearLabel } from "./labels";
 import { Help } from "./layout";
-import { createFoliage, type Foliage } from "./seasons";
+import { createFoliage, findFlowers, type Flowers, type Foliage, showFlowers } from "./seasons";
 import { useStored } from "./useStored";
 import { groundHeight, startWalk, type Walker } from "./walk";
 import { WalkOverlay } from "./WalkOverlay";
@@ -125,7 +125,7 @@ function prepareMaterial(material: Material, anisotropy: number, foliage?: Folia
     );
   };
   // Sans clé propre, three.js confondrait les programmes avec et sans saisons.
-  material.customProgramCacheKey = () => (foliage ? "leaves-seasons" : "leaves");
+  material.customProgramCacheKey = () => (foliage ? `leaves-${foliage.key}` : "leaves");
 }
 
 /** Libère la matière et ses images, que `Material.dispose` laisse en mémoire. */
@@ -149,9 +149,10 @@ export default function SceneViewer({ render }: { render: Render }) {
   // Lue à chaque image : changer de vitesse ne recharge pas la scène.
   const currentSpeed = useRef(speed);
   const setSeason = useRef<(month: number) => void>(undefined);
-  // Faux pour une scène créée avant les saisons, ou sans plante qui change.
+  // Faux pour une scène créée avant les saisons, ou sans plante qui change ni fleurisse.
   const [seasonal, setSeasonal] = useState(false);
   const [month, setMonth] = useState(FIRST_MONTH);
+  const [blooming, setBlooming] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const stroll = useRef<Stroll>(undefined);
   const [walking, setWalking] = useState(false);
@@ -190,9 +191,11 @@ export default function SceneViewer({ render }: { render: Render }) {
     let reframing = false;
 
     const foliages = new Map<Material, Foliage>();
-    /** Change les feuillages et leurs ombres, sans redessiner. */
-    function showMonth(value: number) {
+    const flowers: Flowers[] = [];
+    /** Change les feuillages, les fleurs et leurs ombres, sans redessiner. `year` part de 0. */
+    function showMonth(value: number, year = 0) {
       for (const foliage of foliages.values()) foliage.setMonth(value);
+      setBlooming(flowers.filter((one) => showFlowers(one, value, year)).length > 0);
       if (walker) staleShadows = true;
       else renderer.shadowMap.needsUpdate = true;
     }
@@ -289,6 +292,8 @@ export default function SceneViewer({ render }: { render: Render }) {
             if (foliage) {
               foliages.set(material, foliage);
               object.customDepthMaterial = foliage.shadow;
+              const bouquets = findFlowers(material, object);
+              if (bouquets) flowers.push(bouquets);
             }
             prepareMaterial(material, anisotropy, foliage);
           }
@@ -401,7 +406,8 @@ export default function SceneViewer({ render }: { render: Render }) {
           mixer.clipAction(growth).reset();
           mixer.setTime(time);
           // Chaque année de croissance va de janvier à décembre.
-          showMonth((((time / growth.duration) * years) % 1) * 12);
+          const elapsed = (time / growth.duration) * years;
+          showMonth((elapsed % 1) * 12, Math.floor(elapsed));
           setShare(time / growth.duration);
         };
         const pause = () => {
@@ -469,7 +475,7 @@ export default function SceneViewer({ render }: { render: Render }) {
     };
   }, [render]);
 
-  const moment = seasonal ? seasonLabel(share * years, years) : yearLabel(share * years);
+  const moment = seasonal ? seasonLabel(share * years, years, blooming) : yearLabel(share * years);
 
   function quitWalk() {
     stroll.current?.stop();
@@ -529,14 +535,14 @@ export default function SceneViewer({ render }: { render: Render }) {
             max={11.75}
             step={0.25}
             value={month}
-            aria-valuetext={monthLabel(month)}
+            aria-valuetext={phaseLabel(month, blooming)}
             onChange={(event) => {
               const value = Number(event.target.value);
               setMonth(value);
               setSeason.current?.(value);
             }}
           />
-          <span className="moment">{monthLabel(month)}</span>
+          <span className="moment">{phaseLabel(month, blooming)}</span>
           <small>Dates et couleurs indicatives. Le soleil ne change pas.</small>
         </div>
       )}

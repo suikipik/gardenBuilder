@@ -1,7 +1,8 @@
-"""Calendrier des feuillages caducs : sortie des feuilles, couleur d'automne et chute.
+"""Calendrier des plantes : feuillages caducs, floraison et pousse.
 
 Dates et couleurs indicatives, pour un climat tempéré. Un feuillage absent reste vert toute l'année.
-Changer une valeur impose d'incrémenter `ASSET_CATALOG_VERSION`.
+Changer une valeur impose d'incrémenter `ASSET_CATALOG_VERSION`, et `GENERATOR_VERSION` pour la
+pousse.
 """
 
 from typing import NamedTuple
@@ -48,3 +49,43 @@ SEASONS: dict[str, Seasons] = {
     # Semi-persistante.
     "bramble_leaves": Seasons((2.8, 4.2), (9.5, 11.0), (10.2, 12.0), "#7d4a32", 0.5),
 }
+
+
+class Blooming(NamedTuple):
+    """Ouverture puis chute des fleurs. Au-delà de 12, les mois sont ceux de l'année suivante."""
+
+    open: Months
+    fade: Months
+
+
+# Par image de fleurs, sans son extension.
+BLOOMING: dict[str, Blooming] = {
+    "peach_flowers": Blooming((2.0, 2.4), (2.7, 3.1)),
+    "plum_flowers": Blooming((2.6, 3.0), (3.2, 3.6)),
+    "mirabelle_flowers": Blooming((2.7, 3.1), (3.3, 3.7)),
+    "pear_flowers": Blooming((3.0, 3.4), (3.6, 4.0)),
+    "cherry_flowers": Blooming((3.1, 3.5), (3.7, 4.1)),
+    "amelanchier_flowers": Blooming((3.0, 3.4), (3.6, 4.0)),
+    "lilac_flowers": Blooming((3.6, 4.1), (4.6, 5.0)),
+    "azalea_flowers": Blooming((3.2, 3.9), (4.5, 5.0)),
+    "broom_flowers": Blooming((4.0, 4.6), (5.4, 6.0)),
+    "elder_flowers": Blooming((4.6, 5.0), (5.6, 6.0)),
+    "dogwood_flowers": Blooming((4.6, 5.0), (5.6, 6.0)),
+    "bramble_flowers": Blooming((5.0, 5.6), (6.5, 7.0)),
+    "arbutus_flowers": Blooming((9.0, 10.0), (11.2, 12.0)),
+    # Viburnum farreri fleurit de novembre à mars.
+    "viburnum_flowers": Blooming((10.0, 11.5), (14.0, 15.0)),
+}
+
+# Fin de la pousse des plantes caduques, avant les couleurs d'automne.
+GROWTH_END = 8.0
+# Conifères et autres plantes toujours vertes, ou sans calendrier.
+EVERGREEN_GROWTH: Months = (4.0, 7.5)
+# Part de la pousse de l'année accomplie à intervalles égaux de sa période : départ lent, plus fort
+# de la pousse en mai et juin, puis ralentissement.
+GROWTH_CURVE = (0, 0.08, 0.38, 0.7, 0.9, 1)
+
+
+def growing_months(seasons: Seasons | None) -> Months:
+    """Période de pousse : elle commence avec la sortie des feuilles."""
+    return (seasons.out[0], GROWTH_END) if seasons else EVERGREEN_GROWTH

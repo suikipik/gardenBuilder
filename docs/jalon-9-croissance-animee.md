@@ -29,7 +29,28 @@ Les rameaux feuillés, renouvelés chaque année, glissent avec le bout de leur 
 
 ### Saisons (générateur 0.7.0)
 
-Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mois » dans une scène fixe, chaque année dans la croissance animée. La pousse se fait d'avril à août. Contrat dans `docs/contrats.md`. Hors périmètre : floraison, feuilles au sol, neige et course du soleil. **Pas encore essayé** : aspect, poids du fichier et fluidité.
+Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mois » dans une scène fixe, chaque année dans la croissance animée. Contrat dans `docs/contrats.md`. Hors périmètre : feuilles au sol, neige et course du soleil. **Pas encore essayé** : aspect, poids du fichier et fluidité.
+
+### Floraison et rythme de la pousse (générateur 0.8.0)
+
+- **Pousse** : chaque espèce démarre quand ses feuilles sortent, pousse surtout en mai et juin, ralentit en été et s'arrête fin août. Les plantes toujours vertes, dont les conifères, poussent de mai à mi-août. La taille de fin d'année reste celle de la simulation.
+- **Fleurs** : 14 espèces ont des bouquets séparés des feuilles, donc visibles aussi sur le bois nu. Les fleurs du genêt et de la ronce ne sont plus peintes sur leur feuillage. Une plante sous la taille minimale de son espèce ne fleurit pas (`backend/app/flowers.py`).
+- **Phase** : à côté du mois, repos (décembre à mars), pousse (avril à août) ou automne (septembre à novembre), à titre général ; « floraison » s'ajoute quand une plante de la scène est en fleurs.
+
+| Espèce | Floraison indicative |
+|---|---|
+| Viorne odorante (*Viburnum farreri*) | Novembre à mars, blanc rosé |
+| Pêcher | Mars, rose |
+| Prunier, mirabellier | Fin mars à mi-avril, blanc |
+| Poirier, cerisier, amélanchier | Avril, blanc |
+| Lilas | Fin avril et mai, mauve |
+| Azalée | Avril et mai, rose |
+| Genêt | Mai et juin, jaune |
+| Sureau, cornouiller sanguin | Fin mai et juin, blanc crème |
+| Ronce | Juin et juillet, blanc rosé |
+| Arbousier | Octobre à décembre, blanc |
+
+Hors périmètre : fruits, pétales au sol, chatons du noisetier, des saules et du bouleau. **Pas encore essayé** : le code n'a pas pu être exécuté lors de son écriture. Restent à vérifier la création d'une scène, l'aspect des fleurs et des nouveaux feuillages du genêt et de la ronce, le poids du fichier et la fluidité sur téléphone.
 
 ### Vitesse de lecture
 

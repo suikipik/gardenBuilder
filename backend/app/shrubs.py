@@ -9,6 +9,7 @@ from random import Random
 from typing import NamedTuple
 
 from app.assets import Material, Vertex
+from app.flowers import Flowering, blossoms
 from app.growth import (
     COARSE_BELOW,
     GOLDEN_ANGLE,
@@ -60,6 +61,7 @@ class ShrubModel(NamedTuple):
     # Teintes multipliées à l'écorce : tiges, rameaux fins.
     stem_tint: Vertex
     twig_tint: Vertex
+    flowers: Flowering | None = None
 
 
 GREY_WILLOW = ShrubModel(
@@ -231,7 +233,11 @@ def build_shrub(
 
     def build(spread: float, height: float, crown: float) -> list[Mesh]:
         branches, sprigs = plant(height, crown, spread)
-        return [tubes(model.bark, wood(branches), bark), cards(model.foliage, sprigs, card)]
+        return [
+            tubes(model.bark, wood(branches), bark),
+            cards(model.foliage, sprigs, card),
+            *blossoms(model.flowers, height_m, sprigs, budget),
+        ]
 
     spread = 1.0
     while True:

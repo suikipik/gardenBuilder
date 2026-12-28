@@ -11,6 +11,7 @@ from random import Random
 from typing import NamedTuple
 
 from app.assets import Material, Vertex
+from app.flowers import Flowering, blossoms
 from app.growth import (
     COARSE_BELOW,
     GOLDEN_ANGLE,
@@ -83,6 +84,7 @@ class TreeModel(NamedTuple):
     # Tendance des feuilles à se dresser ; négative, elles pendent.
     sprig_rise: float = -0.35
     card: CardShape = CardShape()
+    flowers: Flowering | None = None
 
 
 BIRCH = TreeModel(
@@ -301,6 +303,8 @@ def grow_tree(
     young: Youth | None,
 ) -> GrowingTree:
     """Même arbre, avec ce qu'il faut pour le faire pousser depuis la taille `young`."""
+    if model.flowers and height_m < model.flowers.min_height_m:
+        model = model._replace(flowers=None)
     if height_m < MIN_HEIGHT_M:
         # Un semis est la réduction d'un jeune arbre, sinon ses feuilles dépasseraient sa couronne.
         scale = height_m / MIN_HEIGHT_M
@@ -353,5 +357,9 @@ def grow_tree(
         return radius, tint
 
     branches = wood(branches)
-    meshes = [tubes(model.bark, branches, bark), cards(model.leaves, sprigs, card)]
+    meshes = [
+        tubes(model.bark, branches, bark),
+        cards(model.leaves, sprigs, card),
+        *blossoms(model.flowers, height_m, sprigs, budget),
+    ]
     return GrowingTree(meshes, branches, _crown(model))

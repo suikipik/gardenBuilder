@@ -785,7 +785,8 @@ td.replaced {
 }
 
 .player .moment {
-  min-width: 11rem;
+  /* Place du plus long texte : sinon le curseur changerait de taille pendant la lecture. */
+  min-width: min(21rem, 100%);
   font-weight: 600;
 }
 

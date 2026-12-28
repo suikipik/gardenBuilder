@@ -8,9 +8,9 @@ Changer une forme ou une couleur impose d'incrémenter `ASSET_CATALOG_VERSION`.
 from math import cos, pi, sin
 from typing import NamedTuple
 
-from app.seasons import Seasons
+from app.seasons import Blooming, Seasons
 
-ASSET_CATALOG_VERSION = "0.5.0"
+ASSET_CATALOG_VERSION = "0.6.0"
 SEGMENTS = 10
 
 Vertex = tuple[float, float, float]
@@ -30,6 +30,8 @@ class Material(NamedTuple):
     double_sided: bool = False
     # Sans calendrier, la matière garde le même aspect toute l'année.
     seasons: Seasons | None = None
+    # Des fleurs ne se voient que pendant leur floraison.
+    blooming: Blooming | None = None
 
 
 class Part(NamedTuple):

@@ -100,11 +100,21 @@ const MONTHS = [
 /** `month` : mois écoulés depuis le 1er janvier. */
 export const monthLabel = (month: number) => MONTHS[Math.min(11, Math.floor(month + 1e-6))];
 
+/**
+ * Mois suivi de la phase du jardin. Le repos, la pousse et l'automne sont une indication générale,
+ * car leurs dates varient selon l'espèce ; `blooming` vient des plantes affichées.
+ */
+export function phaseLabel(month: number, blooming: boolean): string {
+  const phase = month < 3 || month >= 11 ? "repos" : month < 8 ? "pousse" : "automne";
+  const flowers = phase === "repos" ? "floraison" : `${phase} et floraison`;
+  return `${monthLabel(month)} (${blooming ? flowers : phase})`;
+}
+
 /** Moment d'une croissance animée avec saisons : chaque année va de janvier à décembre. */
-export function seasonLabel(years: number, last: number): string {
+export function seasonLabel(years: number, last: number, blooming: boolean): string {
   if (years >= last - 1e-6) return yearLabel(last);
   const full = Math.floor(years + 1e-6);
-  return `Année ${full + 1}, ${monthLabel(Math.max(0, years - full) * 12)}`;
+  return `Année ${full + 1}, ${phaseLabel(Math.max(0, years - full) * 12, blooming)}`;
 }
 
 /** Phrase expliquant une alerte. `nameOf` donne le numéro et le nom d'une plante. */

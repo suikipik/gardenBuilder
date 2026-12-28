@@ -8,6 +8,7 @@ import json
 import struct
 from functools import cache
 from io import BytesIO
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -22,7 +23,8 @@ from app.foliage import FOLIAGE, foliage_png
 from app.ground import Ground, Surface
 from app.growth import Mesh, Youth
 from app.models import PlantGrowth, RenderPlant, RenderSpec
-from app.plants import DETAILED, GROWING, TREES, budgets
+from app.plants import DETAILED, GROWING, TREES, budgets, flowers_from_year
+from app.seasons import EVERGREEN_GROWTH, GROWTH_CURVE, Months, growing_months
 from app.sprouting import (
     form_weights,
     form_years,
@@ -32,7 +34,7 @@ from app.sprouting import (
     yearly_progress,
 )
 
-GENERATOR_VERSION = "0.7.0"
+GENERATOR_VERSION = "0.8.0"
 
 GROUND_COLOR = "#a9bd8c"
 # Abords de la parcelle, visibles seulement s'il y a un relief.
@@ -51,8 +53,6 @@ ZONE_COLORS = {
 
 # Rythme de la croissance animée.
 SECONDS_PER_YEAR = 5
-# Pousse du 1er avril au 31 août, en mois écoulés depuis le 1er janvier.
-GROWING_MONTHS = (3, 8)
 
 # Mélange les rangs des feuilles, sans lien avec l'ordre où elles naissent (`GOLDEN_RATIO`).
 SEASON_RATIO = 0.7548776662
@@ -104,7 +104,7 @@ class _Glb:
         self._nodes: list[dict] = []
         self._channels: list[dict] = []
         self._samplers: list[dict] = []
-        self._times: dict[int, int] = {}
+        self._times: dict[tuple[int, Months], int] = {}
 
     def _view(self, data: bytes, **view) -> int:
         self._views.append(
@@ -247,8 +247,8 @@ class _Glb:
                     count=count,
                 ),
             }
-            if part.material.seasons:
-                # Rang de chaque feuille dans l'année : la première sortie est la première tombée.
+            if part.material.seasons or part.material.blooming:
+                # Rang de chaque feuille ou bouquet : le premier sorti est le premier tombé.
                 ranks = leaf_numbers(np.array(part.anchors, dtype=float)) * SEASON_RATIO % 1
                 attributes["_RANK"] = self._accessor(
                     ranks.tolist(),
@@ -275,18 +275,30 @@ class _Glb:
     def add_node(self, name: str, mesh: int, **properties) -> None:
         self._nodes.append({"name": name, "mesh": mesh, **properties})
 
-    def animate(self, path: str, yearly: list[list[float]]) -> None:
+    def animate(self, path: str, yearly: list[list[float]], growing: Months) -> None:
         """Anime le dernier nœud ajouté : `scale` ou `weights` (un poids par forme), par an.
 
-        Chaque année va de janvier à décembre, et la plante ne pousse que pendant `GROWING_MONTHS`.
+        Chaque année va de janvier à décembre, et la plante ne pousse que pendant `growing`, au
+        rythme de `GROWTH_CURVE`.
         """
         years = len(yearly)
-        if years not in self._times:
-            moments = [year + month / 12 for year in range(years - 1) for month in GROWING_MONTHS]
+        if (years, growing) not in self._times:
+            start, end = growing
+            steps = len(GROWTH_CURVE) - 1
+            months = [start + (end - start) * step / steps for step in range(steps + 1)]
+            moments = [year + month / 12 for year in range(years - 1) for month in months]
             times = [float(moment * SECONDS_PER_YEAR) for moment in (0, *moments, years - 1)]
-            self._times[years] = self._keys(times, "SCALAR", len(times), min=[0], max=[times[-1]])
+            self._times[years, growing] = self._keys(
+                times, "SCALAR", len(times), min=[0], max=[times[-1]]
+            )
         # La taille de l'année passée tient jusqu'au printemps, la nouvelle dès la fin de l'été.
-        keys = [key for key in yearly for _ in range(2)]
+        keys = [yearly[0]]
+        for before, after in pairwise(yearly):
+            keys += [
+                [low + (high - low) * share for low, high in zip(before, after, strict=True)]
+                for share in GROWTH_CURVE
+            ]
+        keys.append(yearly[-1])
         values = [value for key in keys for value in key]
         # glTF range les poids à la suite, un par un ; une échelle est un vecteur par clé.
         kind, count = ("SCALAR", len(values)) if path == "weights" else ("VEC3", len(keys))
@@ -298,7 +310,7 @@ class _Glb:
             }
         )
         self._samplers.append(
-            {"input": self._times[years], "output": output, "interpolation": "LINEAR"}
+            {"input": self._times[years, growing], "output": output, "interpolation": "LINEAR"}
         )
 
     def _keys(self, values: list[float], kind: str, count: int, **bounds) -> int:
@@ -348,6 +360,11 @@ class _Glb:
                     # Clarté moyenne de l'image : la couleur d'automne en garde les nuances.
                     "luminance": _luminance(material.color_image),
                 }
+            }
+        if material.blooming:
+            blooming = material.blooming
+            result["extras"] = {
+                "blooming": {"open_months": blooming.open, "fade_months": blooming.fade}
             }
         return result
 
@@ -460,18 +477,24 @@ def _add_plant(
     key, name = plant.asset_key, plant.name
     x, y = plant.position_m
     foot = ground.height(x, y) if ground else 0
-    placement = {"translation": [x, foot, -y], "extras": {"plant_id": plant.plant_id}}
+    extras = {"plant_id": plant.plant_id}
+    placement = {"translation": [x, foot, -y], "extras": extras}
     progress = yearly_progress(growth) if growth else None
+    if progress and (year := flowers_from_year(key, growth.height_m)):
+        extras["flowers_from_year"] = year
     height, crown = plant.height_m, plant.crown_diameter_m
 
     def settle(points: list[Vertex]) -> list[Vertex]:
         # Un tronc reste vertical ; un arbuste ou un couvert épouse la pente.
         return points if ground is None or key in TREES else ground.drape(points, x, y)
 
-    def add(mesh: int) -> None:
+    def growing(parts: list[Mesh]) -> Months:
+        return growing_months(next(filter(None, (p.material.seasons for p in parts)), None))
+
+    def add(mesh: int, months: Months) -> None:
         glb.add_node(name, mesh, **placement)
         if progress:
-            glb.animate("weights", [[share] for share in progress])
+            glb.animate("weights", [[share] for share in progress], months)
 
     if key in GROWING and progress:
         heights, crowns = growth.height_m, growth.crown_diameter_m
@@ -481,7 +504,7 @@ def _add_plant(
         first, *later = tree_forms(tree, [(heights[year], crowns[year]) for year in years])
         shown = [part._replace(positions=p) for part, p in zip(tree.meshes, first, strict=True)]
         glb.add_node(name, glb.add_textured_mesh(key, shown, later), **placement)
-        glb.animate("weights", form_weights(progress, years))
+        glb.animate("weights", form_weights(progress, years), growing(tree.meshes))
         return
     if key in DETAILED:
         # Construite à sa taille : ni les feuilles ni l'écorce ne sont étirées.
@@ -492,7 +515,7 @@ def _add_plant(
             young = today(key, parts, growth.height_m[0], growth.crown_diameter_m[0])
             first = [settle(points) for points in young]
         shown = [part._replace(positions=p) for part, p in zip(parts, first, strict=True)]
-        add(glb.add_textured_mesh(key, shown, [last] if progress else None))
+        add(glb.add_textured_mesh(key, shown, [last] if progress else None), growing(parts))
         return
     if key not in ASSETS:
         raise UnknownAssetError(f"Modèle 3D absent du catalogue : {key}.")
@@ -508,7 +531,7 @@ def _add_plant(
         last = sized(height, crown)
         first = sized(growth.height_m[0], growth.crown_diameter_m[0]) if progress else last
         shown = [(c, points, i) for (c, _, i), points in zip(shapes, first, strict=True)]
-        add(glb.add_mesh(key, shown, [last] if progress else None))
+        add(glb.add_mesh(key, shown, [last] if progress else None), EVERGREEN_GROWTH)
         return
     if key not in shared:
         shared[key] = glb.add_mesh(key, shapes)
@@ -517,7 +540,7 @@ def _add_plant(
         return
     scales = [[w, h, w] for h, w in zip(growth.height_m, growth.crown_diameter_m, strict=True)]
     glb.add_node(name, shared[key], scale=scales[0], **placement)
-    glb.animate("scale", scales)
+    glb.animate("scale", scales, EVERGREEN_GROWTH)
 
 
 def build_scene(spec: RenderSpec) -> bytes:

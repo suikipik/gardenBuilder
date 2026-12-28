@@ -11,7 +11,7 @@
 | Fougère aigle | Frondes triangulaires divisées, sur de longs pétioles | `covers.py` |
 | Ronce | Tiges arquées entremêlées, folioles dentées, quelques fleurs | `covers.py` |
 
-La saison représentée est la fin du printemps, quand le genêt fleurit et que le bouleau est en feuilles. Un arbuste bien plus large que haut, comme la « bande de genêts » de 8 m, devient un fourré de plusieurs pieds. Les plantes « à identifier », l'aulne et le saule blanc gardent une forme simple.
+La saison représentée est la fin du printemps, quand le genêt fleurit et que le bouleau est en feuilles. Les saisons et les fleurs sont venues ensuite (`docs/jalon-9-croissance-animee.md`). Un arbuste bien plus large que haut, comme la « bande de genêts » de 8 m, devient un fourré de plusieurs pieds. Les plantes « à identifier », l'aulne et le saule blanc gardent une forme simple.
 
 ### Extension aux espèces des relevés
 

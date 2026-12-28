@@ -12,6 +12,7 @@ from app.bamboo import build_bamboo
 from app.catalog import SPECIES
 from app.conifers import build_conifer, grow_conifer
 from app.covers import build_bracken, build_bramble, build_rush
+from app.flowers import FLOWERING
 from app.growth import FULL_BUDGET, GrowingTree, Mesh, Youth
 from app.models import RenderPlant
 from app.shrubs import build_shrub
@@ -23,11 +24,14 @@ def _key(species_id: str) -> str:
     return f"{species_id}-01"
 
 
+_TREES = {id: model._replace(flowers=FLOWERING.get(id)) for id, model in TREE_MODELS.items()}
+_SHRUBS = {id: model._replace(flowers=FLOWERING.get(id)) for id, model in SHRUB_MODELS.items()}
+
 # Graine, hauteur et diamètre de couronne en mètres, puis nombre de triangles visé.
 DETAILED: dict[str, Callable[[str, float, float, int], list[Mesh]]] = {
-    **{_key(id): partial(build_tree, model) for id, model in TREE_MODELS.items()},
+    **{_key(id): partial(build_tree, model) for id, model in _TREES.items()},
     **{_key(id): partial(build_conifer, model) for id, model in CONIFER_MODELS.items()},
-    **{_key(id): partial(build_shrub, model) for id, model in SHRUB_MODELS.items()},
+    **{_key(id): partial(build_shrub, model) for id, model in _SHRUBS.items()},
     "phyllostachys-01": build_bamboo,
     "juncus-effusus-01": build_rush,
     "pteridium-aquilinum-01": build_bracken,
@@ -36,7 +40,7 @@ DETAILED: dict[str, Callable[[str, float, float, int], list[Mesh]]] = {
 
 # Arbres qui poussent par leurs extrémités dans une scène animée. Les autres plantes s'étirent.
 GROWING: dict[str, Callable[[str, float, float, int, Youth], GrowingTree]] = {
-    **{_key(id): partial(grow_tree, model) for id, model in TREE_MODELS.items()},
+    **{_key(id): partial(grow_tree, model) for id, model in _TREES.items()},
     **{_key(id): partial(grow_conifer, model) for id, model in CONIFER_MODELS.items()},
 }
 
@@ -62,6 +66,15 @@ def asset_key(species_id: str) -> str:
     if species_id == "conifer-unknown":
         return "conifer-proxy-01"
     return f"{SPECIES[species_id].kind}-proxy-01"
+
+
+def flowers_from_year(key: str, heights_m: Sequence[float]) -> int:
+    """Première année où une plante animée est assez grande pour fleurir ; 0 si elle l'est déjà."""
+    flowering = FLOWERING.get(key.removesuffix("-01"))
+    if flowering is None:
+        return 0
+    tall = (year for year, height in enumerate(heights_m) if height >= flowering.min_height_m)
+    return next(tall, 0)
 
 
 def budgets(plants: Sequence[RenderPlant]) -> list[int]:

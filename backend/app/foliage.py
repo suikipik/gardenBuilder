@@ -1,4 +1,4 @@
-"""Feuillages dessinés au moment du rendu, d'après la description botanique des espèces.
+"""Feuillages et fleurs dessinés au moment du rendu, d'après la description botanique des espèces.
 
 Chaque image a quatre cases de deux colonnes. L'attache est en haut au milieu, la pousse descend.
 Les images de `app/textures/` viennent, elles, de `tools/draw_foliage.py`.
@@ -7,7 +7,7 @@ Changer un dessin impose d'incrémenter `ASSET_CATALOG_VERSION`.
 
 from functools import cache
 from io import BytesIO
-from math import atan2, cos, log, pi, sin
+from math import atan2, cos, log, pi, sin, sqrt
 from random import Random
 from typing import NamedTuple
 
@@ -40,13 +40,15 @@ class Leaf(NamedTuple):
     lobes: int = 0
     # Lobes en éventail, comme le figuier.
     fingers: int = 0
+    # Angle entre deux lobes en éventail, en radians. Écartés, ce sont des folioles, comme la ronce.
+    fan: float = 0.62
     # Folioles d'une feuille composée, en nombre impair.
     leaflets: int = 0
     stem: Color = (104, 84, 60)
 
 
 class Needles(NamedTuple):
-    """Rameau de conifère, garni d'aiguilles des deux côtés."""
+    """Rameau garni d'aiguilles des deux côtés, ou de folioles minuscules comme le genêt."""
 
     color: Color
     length: float
@@ -54,9 +56,27 @@ class Needles(NamedTuple):
     angle: float
     shoots: int
     stem: Color = (112, 84, 56)
+    # Longueur des petits rameaux du haut, en part de la case, et part perdue par ceux du bout.
+    reach: float = 0.44
+    taper: float = 0.75
 
 
-FOLIAGE: dict[str, Leaf | Needles] = {
+class Blossoms(NamedTuple):
+    """Bouquet de fleurs. Le rayon d'une fleur est en part de la case."""
+
+    color: Color
+    count: int
+    radius: float
+    # Sans pétale, la fleur est une clochette.
+    petals: int = 5
+    # Grappe qui s'amincit vers le bout, sinon bouquet rond.
+    cone: bool = False
+    heart: Color = (212, 186, 96)
+
+
+PEDICEL: Color = (122, 132, 72)
+
+FOLIAGE: dict[str, Leaf | Needles | Blossoms] = {
     "oak_leaves.png": Leaf((86, 118, 48), 0.3, 0.32, 0.6, lobes=4),
     "chestnut_leaves.png": Leaf((92, 130, 50), 0.38, 0.17, 0.5, count=7, teeth=15, veins=12),
     "walnut_leaves.png": Leaf((104, 134, 58), 0.5, 0.26, 0.5, count=4, leaflets=7),
@@ -86,6 +106,29 @@ FOLIAGE: dict[str, Leaf | Needles] = {
     ),
     "sitka_needles.png": Needles((78, 112, 96), 0.055, 0.85, 11),
     "cryptomeria_needles.png": Needles((88, 122, 62), 0.038, 0.5, 9, stem=(96, 116, 58)),
+    # Tiges vertes dressées.
+    "broom_stems.png": Needles(
+        (94, 130, 56), 0.024, 0.42, 9, stem=(78, 112, 46), reach=0.9, taper=1
+    ),
+    "bramble_leaves.png": Leaf(
+        (84, 118, 50), 0.32, 0.33, 0.42, count=5, teeth=11, fingers=5, fan=0.95, stem=(122, 74, 58)
+    ),
+    "peach_flowers.png": Blossoms((238, 142, 172), 9, 0.1, heart=(176, 62, 92)),
+    "plum_flowers.png": Blossoms((250, 249, 243), 12, 0.08),
+    "mirabelle_flowers.png": Blossoms((250, 249, 240), 14, 0.075),
+    "pear_flowers.png": Blossoms((252, 251, 248), 11, 0.09, heart=(150, 82, 92)),
+    "cherry_flowers.png": Blossoms((252, 248, 248), 11, 0.09),
+    "amelanchier_flowers.png": Blossoms((250, 250, 246), 14, 0.075, cone=True),
+    "lilac_flowers.png": Blossoms(
+        (178, 144, 208), 110, 0.036, petals=4, cone=True, heart=(132, 96, 168)
+    ),
+    "azalea_flowers.png": Blossoms((226, 98, 148), 8, 0.12, heart=(184, 52, 104)),
+    "broom_flowers.png": Blossoms((240, 196, 28), 16, 0.06, petals=3, heart=(222, 160, 20)),
+    "elder_flowers.png": Blossoms((246, 240, 214), 130, 0.028, heart=(226, 208, 130)),
+    "dogwood_flowers.png": Blossoms((246, 243, 226), 60, 0.042, petals=4),
+    "bramble_flowers.png": Blossoms((244, 224, 232), 6, 0.11, heart=(196, 186, 110)),
+    "arbutus_flowers.png": Blossoms((247, 243, 228), 22, 0.05, petals=0, cone=True),
+    "viburnum_flowers.png": Blossoms((250, 226, 234), 34, 0.055, heart=(226, 138, 166)),
 }
 
 
@@ -181,7 +224,7 @@ def _draw_leaf(
         middle = (leaf.fingers - 1) / 2
         # Du bord vers le milieu : le doigt central passe devant.
         for index in sorted(range(leaf.fingers), key=lambda i: -abs(i - middle)):
-            turn = (index - middle) * 0.62
+            turn = (index - middle) * leaf.fan
             reach = length * 0.88 * (1 - 0.25 * abs(turn))
             _blade(draw, leaf, base, angle + turn, reach, color, 1)
         return
@@ -210,7 +253,7 @@ def _spray(draw: ImageDraw.ImageDraw, needles: Needles, rng: Random) -> None:
     for index in range(needles.shoots):
         share = 0.08 + 0.78 * index / needles.shoots
         side = 1 if index % 2 else -1
-        length = SIZE * 0.44 * (1 - 0.75 * share) * rng.uniform(0.85, 1.05)
+        length = SIZE * needles.reach * (1 - needles.taper * share) * rng.uniform(0.85, 1.05)
         angle = pi / 2 - side * (needles.angle + rng.uniform(-0.1, 0.1))
         axes.append(_curve(main[round(share * steps)], angle, length, side * 0.35))
     for axis in axes:
@@ -229,8 +272,47 @@ def _spray(draw: ImageDraw.ImageDraw, needles: Needles, rng: Random) -> None:
         _stroke(draw, axis, needles.stem, SIZE * 0.009)
 
 
+def _disc(draw: ImageDraw.ImageDraw, center: Point, radius: float, color: Color) -> None:
+    x, y = center
+    draw.ellipse([x - radius, y - radius, x + radius, y + radius], fill=color)
+
+
+def _flower(draw: ImageDraw.ImageDraw, blossoms: Blossoms, center: Point, rng: Random) -> None:
+    radius = SIZE * blossoms.radius * rng.uniform(0.8, 1.05)
+    color = _shade(blossoms.color, rng.uniform(0.88, 1.04))
+    if not blossoms.petals:
+        x, y = center
+        draw.ellipse([x - 0.65 * radius, y - radius, x + 0.65 * radius, y + radius], fill=color)
+        return
+    phase = rng.uniform(0, 2 * pi)
+    for petal in range(blossoms.petals):
+        middle = _toward(center, phase + 2 * pi * petal / blossoms.petals, 0.55 * radius)
+        _disc(draw, middle, 0.45 * radius, _shade(color, rng.uniform(0.92, 1.03)))
+    _disc(draw, center, 0.24 * radius, blossoms.heart)
+
+
+def _bouquet(draw: ImageDraw.ImageDraw, blossoms: Blossoms, rng: Random) -> None:
+    places = []
+    for _ in range(blossoms.count):
+        if blossoms.cone:
+            down = 0.1 + 0.8 * rng.random() ** 1.5
+            half_width = 0.04 + 0.32 * (1 - down)
+            places.append((0.5 + rng.uniform(-half_width, half_width), down))
+        else:
+            distance = (0.46 - blossoms.radius) * sqrt(rng.random())
+            places.append(_toward((0.5, 0.5), rng.uniform(0, 2 * pi), distance))
+    centers = [(x * SIZE, y * SIZE) for x, y in places]
+    end = SIZE * (0.85 if blossoms.cone else 0.5)
+    draw.line([(SIZE / 2, 0), (SIZE / 2, end)], fill=PEDICEL, width=round(SIZE * 0.014))
+    for x, y in centers:
+        start = min(end, max(0, y - 0.12 * SIZE))
+        draw.line([(SIZE / 2, start), (x, y)], fill=PEDICEL, width=round(SIZE * 0.008))
+    for center in centers:
+        _flower(draw, blossoms, center, rng)
+
+
 def _bleed(image: Image.Image, color: Color) -> Image.Image:
-    """Étend le vert sous les pixels transparents, sinon les bords s'assombrissent de loin."""
+    """Étend la couleur sous les pixels transparents, sinon les bords s'assombrissent de loin."""
     result = Image.new("RGBA", image.size, (*color, 255))
     for radius in (12, 4, 2):
         # Flou en couleurs prémultipliées, sinon les pixels transparents faussent la teinte.
@@ -253,6 +335,8 @@ def foliage_png(name: str) -> bytes:
         draw = ImageDraw.Draw(tile)
         if isinstance(foliage, Needles):
             _spray(draw, foliage, rng)
+        elif isinstance(foliage, Blossoms):
+            _bouquet(draw, foliage, rng)
         else:
             _branchlet(draw, foliage, rng)
         small = tile.resize((TILE, TILE), Image.Resampling.LANCZOS)

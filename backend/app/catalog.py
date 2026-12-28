@@ -126,9 +126,12 @@ CATALOG = [
     _species(
         "salix-viminalis", "Saule des vanniers", "Salix viminalis", "shrub", (3, 2), (6, 4), 0.2
     ),
+    # Aussi appelée Viburnum fragrans, son ancien nom.
+    _species(
+        "viburnum", "Viorne odorante", "Viburnum farreri", "shrub", (1.5, 1.2), (3, 2.5), 0.12
+    ),
     # Ces noms courants désignent plusieurs espèces : le nom latin s'arrête au genre.
     _species("amelanchier", "Amélanchier", "Amelanchier", "shrub", (2, 1.5), (5, 4), 0.1),
-    _species("viburnum", "Viorne odorante", "Viburnum", "shrub", (1.5, 1.2), (3, 2.5), 0.12),
     _species("rhododendron", "Azalée", "Rhododendron", "shrub", (0.8, 0.8), (1.8, 1.8), 0.08),
     _species("phyllostachys", "Bambou géant", "Phyllostachys", "shrub", (4, 2), (12, 6), 0.15),
     _species("shrub-unknown", "Arbuste à identifier", None, "shrub", (1.5, 1.5), (2.5, 2.5), 0.12),

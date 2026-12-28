@@ -7,6 +7,7 @@ from math import cos, hypot, pi, sin
 from random import Random
 
 from app.assets import Material
+from app.flowers import FLOWERING, blossoms
 from app.growth import (
     Branch,
     CardShape,
@@ -190,6 +191,7 @@ def build_bramble(seed: str, height_m: float, crown_m: float, budget: int) -> li
                 )
         shape = CardShape(image_half_width=0.34, half_width=0.34, curl=0.15)
         wood = tubes(BRAMBLE_CANES, canes, lambda _branch, _point, r: (r, (0.2, 0.075, 0.05)))
-        return [wood, cards(BRAMBLE_LEAVES, sprigs, shape)]
+        flowers = blossoms(FLOWERING["rubus-fruticosus"], height_m, sprigs, budget)
+        return [wood, cards(BRAMBLE_LEAVES, sprigs, shape), *flowers]
 
     return fitted(build, height_m, crown_m)
