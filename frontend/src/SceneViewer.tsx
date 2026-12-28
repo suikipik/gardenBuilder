@@ -29,7 +29,14 @@ import { type Render, sceneUrl } from "./api";
 import { sunDirection } from "./geometry";
 import { phaseLabel, seasonLabel, yearLabel } from "./labels";
 import { Help } from "./layout";
-import { createFoliage, findFlowers, type Flowers, type Foliage, showFlowers } from "./seasons";
+import {
+  createFoliage,
+  findFlowers,
+  type Flowers,
+  type Foliage,
+  isLitter,
+  showFlowers,
+} from "./seasons";
 import { useStored } from "./useStored";
 import { groundHeight, startWalk, type Walker } from "./walk";
 import { WalkOverlay } from "./WalkOverlay";
@@ -192,10 +199,11 @@ export default function SceneViewer({ render }: { render: Render }) {
 
     const foliages = new Map<Material, Foliage>();
     const flowers: Flowers[] = [];
-    /** Change les feuillages, les fleurs et leurs ombres, sans redessiner. `year` part de 0. */
+    /** Change feuillages, fleurs, fruits, tapis et ombres, sans redessiner. `year` part de 0. */
     function showMonth(value: number, year = 0) {
-      for (const foliage of foliages.values()) foliage.setMonth(value);
-      setBlooming(flowers.filter((one) => showFlowers(one, value, year)).length > 0);
+      for (const foliage of foliages.values()) foliage.setMonth(value, year);
+      const shown = flowers.filter((one) => showFlowers(one, value, year));
+      setBlooming(shown.some(({ blooming: { kind = "flowers" } }) => kind === "flowers"));
       if (walker) staleShadows = true;
       else renderer.shadowMap.needsUpdate = true;
     }
@@ -285,8 +293,8 @@ export default function SceneViewer({ render }: { render: Render }) {
           object.receiveShadow = true;
           const isGround = Boolean(object.userData.kind ?? object.parent?.userData.kind);
           if (isGround) ground.push(object);
-          // Un sol plat ne porte pas d'ombre ; un relief, si.
-          object.castShadow = !isGround || Boolean(render.spec.parcel.terrain);
+          // Ni un sol plat ni un tapis de feuilles ne portent d'ombre ; un relief, si.
+          object.castShadow = isGround ? Boolean(render.spec.parcel.terrain) : !isLitter(object);
           for (const material of [object.material].flat() as Material[]) {
             const foliage = foliages.get(material) ?? createFoliage(material, object);
             if (foliage) {

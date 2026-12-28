@@ -1,11 +1,11 @@
-"""Calendrier des plantes : feuillages caducs, floraison et pousse.
+"""Calendrier des plantes : feuillages caducs, fleurs, fruits, tapis au sol et pousse.
 
 Dates et couleurs indicatives, pour un climat tempéré. Un feuillage absent reste vert toute l'année.
 Changer une valeur impose d'incrémenter `ASSET_CATALOG_VERSION`, et `GENERATOR_VERSION` pour la
 pousse.
 """
 
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 # Début et fin, en mois écoulés depuis le 1er janvier : 3,5 est la mi-avril.
 Months = tuple[float, float]
@@ -51,14 +51,34 @@ SEASONS: dict[str, Seasons] = {
 }
 
 
+class Ripening(NamedTuple):
+    """Changement de couleur, de `color` à celle de l'image, et grossissement s'il y en a un."""
+
+    turn: Months
+    color: str
+    swell: Months | None = None
+
+
 class Blooming(NamedTuple):
-    """Ouverture puis chute des fleurs. Au-delà de 12, les mois sont ceux de l'année suivante."""
+    """Apparition puis chute. Au-delà de 12, les mois sont ceux de l'année suivante."""
 
     open: Months
     fade: Months
+    # Chatons compris dans les fleurs ; `litter` : pétales ou feuilles au sol.
+    kind: Literal["flowers", "fruits", "litter"] = "flowers"
+    ripening: Ripening | None = None
 
 
-# Par image de fleurs, sans son extension.
+def _fruits(start: float, end: float, unripe: str = "#8fa648") -> Blooming:
+    """Fruits visibles de `start` à `end`, d'abord petits et de la couleur `unripe`."""
+    length = end - start
+    ripening = Ripening(
+        (start + 0.25 * length, start + 0.65 * length), unripe, (start, start + 0.5 * length)
+    )
+    return Blooming((start, start + 0.3), (end - 0.5, end), "fruits", ripening)
+
+
+# Par image de fleurs, de chatons ou de fruits, sans son extension.
 BLOOMING: dict[str, Blooming] = {
     "peach_flowers": Blooming((2.0, 2.4), (2.7, 3.1)),
     "plum_flowers": Blooming((2.6, 3.0), (3.2, 3.6)),
@@ -75,7 +95,41 @@ BLOOMING: dict[str, Blooming] = {
     "arbutus_flowers": Blooming((9.0, 10.0), (11.2, 12.0)),
     # Viburnum farreri fleurit de novembre à mars.
     "viburnum_flowers": Blooming((10.0, 11.5), (14.0, 15.0)),
+    "hazel_catkins": Blooming((0.0, 0.8), (1.7, 2.3)),
+    # Argentés, puis jaunes de pollen.
+    "willow_catkins": Blooming(
+        (2.0, 2.5), (3.4, 4.0), ripening=Ripening((2.6, 3.2), "#c6cac6", (2.0, 2.8))
+    ),
+    "birch_catkins": Blooming((3.0, 3.3), (3.6, 4.0)),
+    "chestnut_catkins": Blooming((5.0, 5.6), (6.4, 7.0)),
+    "cherry_fruits": _fruits(5, 7),
+    "amelanchier_fruits": _fruits(5, 7, "#b8404a"),
+    "peach_fruits": _fruits(6, 9),
+    "plum_fruits": _fruits(7, 9),
+    "mirabelle_fruits": _fruits(7, 9),
+    "bramble_fruits": _fruits(7, 9, "#b03038"),
+    "elder_fruits": _fruits(7, 9),
+    "hazel_fruits": _fruits(7, 9),
+    "pear_fruits": _fruits(7, 10),
+    "fig_fruits": _fruits(7, 10),
+    "walnut_fruits": _fruits(8, 10),
+    "chestnut_fruits": _fruits(8, 10),
+    "oak_fruits": _fruits(8, 10),
+    "dogwood_fruits": _fruits(8, 10),
+    "arbutus_fruits": _fruits(9, 12, "#d8b03c"),
 }
+
+
+def fallen_petals(flowers: Blooming) -> Blooming:
+    """Pétales au sol : chacun s'efface deux semaines après sa chute."""
+    start, end = flowers.fade
+    return Blooming(flowers.fade, (start + 0.5, end + 0.5), "litter")
+
+
+def fallen_leaves(seasons: Seasons) -> Blooming:
+    """Feuilles au sol : à leur couleur d'automne, puis brunes en hiver, disparues fin avril."""
+    return Blooming(seasons.fall, (14.0, 16.0), "litter", Ripening((11.0, 13.5), seasons.color))
+
 
 # Fin de la pousse des plantes caduques, avant les couleurs d'automne.
 GROWTH_END = 8.0

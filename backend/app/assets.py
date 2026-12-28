@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from app.seasons import Blooming, Seasons
 
-ASSET_CATALOG_VERSION = "0.6.0"
+ASSET_CATALOG_VERSION = "0.7.0"
 SEGMENTS = 10
 
 Vertex = tuple[float, float, float]
@@ -30,7 +30,7 @@ class Material(NamedTuple):
     double_sided: bool = False
     # Sans calendrier, la matière garde le même aspect toute l'année.
     seasons: Seasons | None = None
-    # Des fleurs ne se voient que pendant leur floraison.
+    # Fleurs, fruits et tapis au sol ne se voient que pendant leur saison.
     blooming: Blooming | None = None
 
 

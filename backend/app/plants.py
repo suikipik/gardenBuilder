@@ -12,7 +12,7 @@ from app.bamboo import build_bamboo
 from app.catalog import SPECIES
 from app.conifers import build_conifer, grow_conifer
 from app.covers import build_bracken, build_bramble, build_rush
-from app.flowers import FLOWERING
+from app.flowers import FLOWERING, Flowering
 from app.growth import FULL_BUDGET, GrowingTree, Mesh, Youth
 from app.models import RenderPlant
 from app.shrubs import build_shrub
@@ -68,9 +68,14 @@ def asset_key(species_id: str) -> str:
     return f"{SPECIES[species_id].kind}-proxy-01"
 
 
+def flowering_of(key: str) -> Flowering | None:
+    """Fleurs, chatons et fruits d'un modèle."""
+    return FLOWERING.get(key.removesuffix("-01"))
+
+
 def flowers_from_year(key: str, heights_m: Sequence[float]) -> int:
     """Première année où une plante animée est assez grande pour fleurir ; 0 si elle l'est déjà."""
-    flowering = FLOWERING.get(key.removesuffix("-01"))
+    flowering = flowering_of(key)
     if flowering is None:
         return 0
     tall = (year for year, height in enumerate(heights_m) if height >= flowering.min_height_m)

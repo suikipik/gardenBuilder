@@ -10,26 +10,39 @@ interface Calendar {
   luminance: number;
 }
 
-/** Ouverture puis chute des fleurs. Au-delà de 12, les mois sont ceux de l'année suivante. */
+/** Apparition puis chute. Au-delà de 12, les mois sont ceux de l'année suivante. */
 interface Blooming {
+  /** Fleurs et chatons, fruits, ou pétales et feuilles au sol. Absent des anciennes scènes : fleurs. */
+  kind?: "flowers" | "fruits" | "litter";
   open_months: [number, number];
   fade_months: [number, number];
+  /** Passage d'une couleur à celle de l'image, et grossissement s'il y en a un. */
+  ripening?: {
+    turn_months: [number, number];
+    swell_months: [number, number] | null;
+    color_linear: [number, number, number];
+    luminance: number;
+  };
 }
 
 type Shader = Parameters<Material["onBeforeCompile"]>[0];
 
-/** Feuillage ou fleurs dont l'aspect dépend du mois. */
+/** Feuillage, fleurs, fruits ou tapis au sol dont l'aspect dépend du mois. */
 export interface Foliage {
   /** Distingue les programmes d'affichage : three.js confondrait feuilles et fleurs. */
   key: string;
-  setMonth: (month: number) => void;
+  /** `year` : année de la croissance animée, comptée depuis 0. */
+  setMonth: (month: number, year: number) => void;
   /** Ajoute les saisons au programme d'affichage de la matière. */
   apply: (shader: Shader) => void;
   /** Matière des ombres : une feuille tombée n'en porte plus. */
   shadow: MeshDepthMaterial;
 }
 
-/** Fleurs d'une plante : hors saison, ou si la plante est trop jeune, elles ne sont pas dessinées. */
+/**
+ * Fleurs, fruits ou tapis d'une plante : hors saison, ou si la plante est trop jeune, ils ne sont
+ * pas dessinés.
+ */
 export interface Flowers {
   mesh: Mesh;
   blooming: Blooming;
@@ -65,13 +78,26 @@ export function foliageState(calendar: Calendar, month: number) {
   };
 }
 
-/** Parts de fleurs ouvertes et tombées. Une floraison d'hiver continue après le 1er janvier. */
-export function bloomState({ open_months: open, fade_months: fade }: Blooming, month: number) {
+/** Taille d'un fruit qui vient de se former, en part de sa taille finale. */
+const YOUNG_FRUIT_SIZE = 0.35;
+
+/**
+ * Parts de fleurs ou de fruits apparus et tombés, taille et avancement de la couleur.
+ * Une floraison d'hiver continue après le 1er janvier.
+ */
+export function bloomState(blooming: Blooming, month: number) {
+  const { open_months: open, fade_months: fade, ripening } = blooming;
   const since = month < open[0] ? month + 12 : month;
-  return { opened: progress(since, open), faded: progress(since, fade) };
+  const swollen = ripening?.swell_months ? progress(since, ripening.swell_months) : 1;
+  return {
+    opened: progress(since, open),
+    faded: progress(since, fade),
+    size: YOUNG_FRUIT_SIZE + (1 - YOUNG_FRUIT_SIZE) * swollen,
+    turned: ripening ? progress(since, ripening.turn_months) : 1,
+  };
 }
 
-/** Montre ou cache les fleurs d'une plante ; rend vrai si elle est en fleurs. */
+/** Montre ou cache les fleurs, les fruits ou le tapis d'une plante ; rend vrai s'ils se voient. */
 export function showFlowers({ mesh, blooming, fromYear }: Flowers, month: number, year: number) {
   const { opened, faded } = bloomState(blooming, month);
   // Année où cette floraison a commencé : une plante n'entre pas en fleurs au milieu de l'hiver.
@@ -80,17 +106,33 @@ export function showFlowers({ mesh, blooming, fromYear }: Flowers, month: number
   return mesh.visible;
 }
 
-/** Fleurs portées par un maillage ; rien s'il s'agit de bois ou de feuilles. */
+/** Fleurs, fruits ou tapis portés par un maillage ; rien s'il s'agit de bois ou de feuilles. */
 export function findFlowers(material: Material, mesh: Mesh): Flowers | undefined {
   const blooming = material.userData.blooming as Blooming | undefined;
   if (!blooming) return;
-  // Le nœud de la plante est le groupe de ses maillages.
-  return { mesh, blooming, fromYear: mesh.parent?.userData.flowers_from_year ?? 0 };
+  // Le nœud de la plante est le groupe de ses maillages ; un tapis est un maillage seul.
+  const node = isLitter(mesh) ? mesh : mesh.parent;
+  return { mesh, blooming, fromYear: node?.userData.flowers_from_year ?? 0 };
 }
+
+/** Vrai pour un tapis de pétales ou de feuilles, posé au ras du sol. */
+export const isLitter = (mesh: Mesh) => mesh.geometry.hasAttribute("_year");
 
 const VERTEX = `
 attribute float _rank;
 varying float vRank;
+#ifdef LITTER
+attribute float _year;
+varying float vYear;
+#endif
+`;
+
+const VERTEX_SEASON = `
+#include <begin_vertex>
+vRank = _rank;
+#ifdef LITTER
+vYear = _year;
+#endif
 `;
 
 const FRAGMENT = `
@@ -124,25 +166,46 @@ const FLOWER_FRAGMENT = `
 varying float vRank;
 uniform float bloomOpened;
 uniform float bloomFaded;
+uniform float bloomSize;
+uniform float bloomTurned;
+uniform float bloomLuminance;
+uniform vec3 bloomColor;
+#ifdef LITTER
+varying float vYear;
+uniform float bloomYear;
+#endif
 `;
 
+// Un fruit grossit depuis son attache, en haut au milieu de sa case ; l'image en compte quatre.
 // Les premières fleurs ouvertes sont les premières tombées.
 const FLOWER_SEASON = `
-#include <map_fragment>
-if (vRank >= bloomOpened || vRank < bloomFaded) discard;
+{
+  vec2 corner = floor(vMapUv * 2.0) * 0.5;
+  vec2 attach = corner + vec2(0.25, 0.0);
+  vec2 place = attach + (vMapUv - attach) / bloomSize;
+  vec4 bloom = texture2D(map, place);
+  if (any(lessThan(place, corner)) || any(greaterThan(place, corner + 0.5))) discard;
+  if (vRank >= bloomOpened || vRank < bloomFaded) discard;
+  #ifdef LITTER
+  // La couronne n'a pas encore atteint cet endroit.
+  if (vYear > bloomYear) discard;
+  #endif
+  float shade = min(2.0, dot(bloom.rgb, vec3(0.2126, 0.7152, 0.0722)) / bloomLuminance);
+  bloom.rgb = mix(bloomColor * shade, bloom.rgb, bloomTurned);
+  diffuseColor *= bloom;
+}
 `;
 
 type Uniforms = Record<string, { value: unknown }>;
 
 /** Programmes d'affichage et d'ombre d'une matière qui change avec le mois. */
-function seasonal(key: string, uniforms: Uniforms, head: string, body: string) {
+function seasonal(key: string, uniforms: Uniforms, head: string, body: string, define = "") {
   const apply = (shader: Shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader =
-      VERTEX +
-      shader.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRank = _rank;");
+      define + VERTEX + shader.vertexShader.replace("#include <begin_vertex>", VERTEX_SEASON);
     shader.fragmentShader =
-      head + shader.fragmentShader.replace("#include <map_fragment>", body);
+      define + head + shader.fragmentShader.replace("#include <map_fragment>", body);
   };
   const shadow = new MeshDepthMaterial();
   shadow.onBeforeCompile = apply;
@@ -155,13 +218,26 @@ export function createFoliage(material: Material, mesh: Mesh): Foliage | undefin
   if (!mesh.geometry.hasAttribute("_rank")) return;
   const blooming = material.userData.blooming as Blooming | undefined;
   if (blooming) {
-    const uniforms = { bloomOpened: { value: 1 }, bloomFaded: { value: 0 } };
+    const { ripening } = blooming;
+    const uniforms = {
+      bloomOpened: { value: 1 },
+      bloomFaded: { value: 0 },
+      bloomSize: { value: 1 },
+      bloomTurned: { value: 1 },
+      bloomLuminance: { value: ripening?.luminance ?? 1 },
+      bloomColor: { value: new Color().fromArray(ripening?.color_linear ?? [1, 1, 1]) },
+      bloomYear: { value: 0 },
+    };
+    const [key, define] = isLitter(mesh) ? ["litter", "#define LITTER\n"] : ["flowers", ""];
     return {
-      ...seasonal("flowers", uniforms, FLOWER_FRAGMENT, FLOWER_SEASON),
-      setMonth: (month) => {
-        const { opened, faded } = bloomState(blooming, month);
+      ...seasonal(key, uniforms, FLOWER_FRAGMENT, FLOWER_SEASON, define),
+      setMonth: (month, year) => {
+        const { opened, faded, size, turned } = bloomState(blooming, month);
         uniforms.bloomOpened.value = opened;
         uniforms.bloomFaded.value = faded;
+        uniforms.bloomSize.value = size;
+        uniforms.bloomTurned.value = turned;
+        uniforms.bloomYear.value = year + month / 12;
       },
     };
   }

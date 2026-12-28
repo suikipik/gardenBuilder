@@ -22,9 +22,10 @@ from app.assets import ASSETS, Material, Vertex, revolve
 from app.foliage import FOLIAGE, foliage_png
 from app.ground import Ground, Surface
 from app.growth import Mesh, Youth
-from app.models import PlantGrowth, RenderPlant, RenderSpec
-from app.plants import DETAILED, GROWING, TREES, budgets, flowers_from_year
-from app.seasons import EVERGREEN_GROWTH, GROWTH_CURVE, Months, growing_months
+from app.litter import Carpet, Site, leaf_carpet, petal_carpet
+from app.models import Parcel, PlantGrowth, RenderPlant, RenderSpec
+from app.plants import DETAILED, GROWING, TREES, budgets, flowering_of, flowers_from_year
+from app.seasons import EVERGREEN_GROWTH, GROWTH_CURVE, Months, Seasons, growing_months
 from app.sprouting import (
     form_weights,
     form_years,
@@ -34,7 +35,7 @@ from app.sprouting import (
     yearly_progress,
 )
 
-GENERATOR_VERSION = "0.8.0"
+GENERATOR_VERSION = "0.9.0"
 
 GROUND_COLOR = "#a9bd8c"
 # Abords de la parcelle, visibles seulement s'il y a un relief.
@@ -209,9 +210,13 @@ class _Glb:
         return len(self._meshes) - 1
 
     def add_textured_mesh(
-        self, name: str, parts: list[Mesh], grown: list[list[list[Vertex]]] | None = None
+        self,
+        name: str,
+        parts: list[Mesh],
+        grown: list[list[list[Vertex]]] | None = None,
+        years: list[float] | None = None,
     ) -> int:
-        """`grown` : comme pour `add_mesh`."""
+        """`grown` : comme pour `add_mesh`. `years` : année de chaque sommet d'un tapis au sol."""
         primitives = []
         for index, part in enumerate(parts):
             count = len(part.positions)
@@ -252,6 +257,15 @@ class _Glb:
                 ranks = leaf_numbers(np.array(part.anchors, dtype=float)) * SEASON_RATIO % 1
                 attributes["_RANK"] = self._accessor(
                     ranks.tolist(),
+                    "f",
+                    _ARRAY_BUFFER,
+                    componentType=_FLOAT,
+                    type="SCALAR",
+                    count=count,
+                )
+            if years is not None:
+                attributes["_YEAR"] = self._accessor(
+                    years,
                     "f",
                     _ARRAY_BUFFER,
                     componentType=_FLOAT,
@@ -363,9 +377,20 @@ class _Glb:
             }
         if material.blooming:
             blooming = material.blooming
-            result["extras"] = {
-                "blooming": {"open_months": blooming.open, "fade_months": blooming.fade}
+            described = {
+                "kind": blooming.kind,
+                "open_months": blooming.open,
+                "fade_months": blooming.fade,
             }
+            if ripening := blooming.ripening:
+                described["ripening"] = {
+                    "turn_months": ripening.turn,
+                    # Sans grossissement, la taille est constante.
+                    "swell_months": ripening.swell,
+                    "color_linear": _linear(ripening.color)[:3],
+                    "luminance": _luminance(material.color_image),
+                }
+            result["extras"] = {"blooming": described}
         return result
 
     def to_bytes(self) -> bytes:
@@ -462,11 +487,22 @@ def _add_ground(glb: _Glb, spec: RenderSpec, ground: Ground | None) -> None:
         glb.add_node(kind, mesh, extras={"object_id": object_id, "kind": kind})
 
 
+def _dry_land(parcel: Parcel, ground: Ground | None) -> BaseGeometry:
+    """Sol affiché, sans les mares ni les ruisseaux."""
+    zones = [(zone.type, Polygon(zone.polygon)) for zone in parcel.zones]
+    water = [shape for kind, shape in zones if kind == "pond"]
+    water += [LineString(s.path).buffer(s.width_m / 2) for s in parcel.watercourses]
+    shown = [Polygon(parcel.boundary), *(shape for _, shape in zones)]
+    land = ground.extent if ground else union_all(shown)
+    return land.difference(union_all(water))
+
+
 def _add_plant(
     glb: _Glb,
     plant: RenderPlant,
     growth: PlantGrowth | None,
     ground: Ground | None,
+    dry: BaseGeometry,
     shared: dict[str, int],
     budget: int,
 ) -> None:
@@ -488,8 +524,32 @@ def _add_plant(
         # Un tronc reste vertical ; un arbuste ou un couvert épouse la pente.
         return points if ground is None or key in TREES else ground.drape(points, x, y)
 
+    def seasons(parts: list[Mesh]) -> Seasons | None:
+        return next(filter(None, (part.material.seasons for part in parts)), None)
+
     def growing(parts: list[Mesh]) -> Months:
-        return growing_months(next(filter(None, (p.material.seasons for p in parts)), None))
+        return growing_months(seasons(parts))
+
+    def add_litter(parts: list[Mesh]) -> None:
+        """Pétales et feuilles tombés, dans des nœuds à part : le sol ne suit pas la croissance."""
+
+        def heights(points: np.ndarray) -> np.ndarray:
+            return ground.heights(points) - foot if ground else np.zeros(len(points))
+
+        site = Site((x, y), dry, heights)
+        crowns = growth.crown_diameter_m if progress else [crown]
+
+        def lay(kind: str, carpet: Carpet | None, **more) -> None:
+            if carpet:
+                mesh = glb.add_textured_mesh(kind, [carpet.mesh], years=carpet.years)
+                about = {"litter_of": plant.plant_id, **more}
+                glb.add_node(kind, mesh, translation=[x, foot, -y], extras=about)
+
+        lay("fallen-leaves", leaf_carpet(seasons(parts), plant.plant_id, crowns, budget, site))
+        petals = petal_carpet(flowering_of(key), height, plant.plant_id, crowns, budget, site)
+        # Une plante trop jeune pour fleurir ne perd pas de pétales.
+        young = {name: extras[name] for name in ("flowers_from_year",) if name in extras}
+        lay("fallen-petals", petals, **young)
 
     def add(mesh: int, months: Months) -> None:
         glb.add_node(name, mesh, **placement)
@@ -505,6 +565,7 @@ def _add_plant(
         shown = [part._replace(positions=p) for part, p in zip(tree.meshes, first, strict=True)]
         glb.add_node(name, glb.add_textured_mesh(key, shown, later), **placement)
         glb.animate("weights", form_weights(progress, years), growing(tree.meshes))
+        add_litter(tree.meshes)
         return
     if key in DETAILED:
         # Construite à sa taille : ni les feuilles ni l'écorce ne sont étirées.
@@ -516,6 +577,7 @@ def _add_plant(
             first = [settle(points) for points in young]
         shown = [part._replace(positions=p) for part, p in zip(parts, first, strict=True)]
         add(glb.add_textured_mesh(key, shown, [last] if progress else None), growing(parts))
+        add_litter(parts)
         return
     if key not in ASSETS:
         raise UnknownAssetError(f"Modèle 3D absent du catalogue : {key}.")
@@ -548,8 +610,9 @@ def build_scene(spec: RenderSpec) -> bytes:
     terrain = spec.parcel.terrain
     ground = Ground(spec.parcel, terrain) if terrain else None
     _add_ground(glb, spec, ground)
+    dry = _dry_land(spec.parcel, ground)
     shared: dict[str, int] = {}
     growths = spec.growth or (None,) * len(spec.plants)
     for plant, growth, budget in zip(spec.plants, growths, budgets(spec.plants), strict=True):
-        _add_plant(glb, plant, growth, ground, shared, budget)
+        _add_plant(glb, plant, growth, ground, dry, shared, budget)
     return glb.to_bytes()

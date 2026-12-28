@@ -1,4 +1,6 @@
-"""Feuillages et fleurs dessinés au moment du rendu, d'après la description botanique des espèces.
+"""Feuillages, fleurs, chatons, fruits et feuilles tombées, dessinés au moment du rendu.
+
+Les dessins suivent la description botanique des espèces.
 
 Chaque image a quatre cases de deux colonnes. L'attache est en haut au milieu, la pousse descend.
 Les images de `app/textures/` viennent, elles, de `tools/draw_foliage.py`.
@@ -74,9 +76,48 @@ class Blossoms(NamedTuple):
     heart: Color = (212, 186, 96)
 
 
+class Catkins(NamedTuple):
+    """Chatons le long d'un bout de rameau. Longueur et demi-largeur en part de la case."""
+
+    color: Color
+    count: int
+    length: float
+    width: float
+
+
+class Fruits(NamedTuple):
+    """Fruits mûrs au bout de leur queue. Le rayon est en part de la case."""
+
+    color: Color
+    count: int
+    radius: float
+    # Hauteur, en part de la largeur.
+    stretch: float = 1
+    # Aminci vers la queue, comme la poire et la figue.
+    neck: bool = False
+    # Joue plus rouge, au soleil.
+    blush: Color | None = None
+    # Cupule du gland, collerette de la noisette.
+    cup: Color | None = None
+    # Bogue de la châtaigne.
+    spikes: bool = False
+    # Fait de petits grains, comme la mûre.
+    grains: bool = False
+
+
+class Litter(NamedTuple):
+    """Feuilles ou pétales éparpillés, vus de dessus."""
+
+    color: Color
+    count: int
+    length: float
+    width: float
+    veins: int = 0
+
+
 PEDICEL: Color = (122, 132, 72)
 
-FOLIAGE: dict[str, Leaf | Needles | Blossoms] = {
+FOLIAGE: dict[str, Leaf | Needles | Blossoms | Catkins | Fruits | Litter] = {
     "oak_leaves.png": Leaf((86, 118, 48), 0.3, 0.32, 0.6, lobes=4),
     "chestnut_leaves.png": Leaf((92, 130, 50), 0.38, 0.17, 0.5, count=7, teeth=15, veins=12),
     "walnut_leaves.png": Leaf((104, 134, 58), 0.5, 0.26, 0.5, count=4, leaflets=7),
@@ -129,6 +170,29 @@ FOLIAGE: dict[str, Leaf | Needles | Blossoms] = {
     "bramble_flowers.png": Blossoms((244, 224, 232), 6, 0.11, heart=(196, 186, 110)),
     "arbutus_flowers.png": Blossoms((247, 243, 228), 22, 0.05, petals=0, cone=True),
     "viburnum_flowers.png": Blossoms((250, 226, 234), 34, 0.055, heart=(226, 138, 166)),
+    "hazel_catkins.png": Catkins((214, 190, 84), 4, 0.6, 0.045),
+    "willow_catkins.png": Catkins((226, 206, 92), 6, 0.2, 0.06),
+    "birch_catkins.png": Catkins((190, 164, 82), 3, 0.6, 0.045),
+    "chestnut_catkins.png": Catkins((238, 230, 188), 6, 0.62, 0.028),
+    "peach_fruits.png": Fruits((236, 170, 92), 1, 0.2, blush=(204, 72, 60)),
+    "plum_fruits.png": Fruits((92, 62, 116), 3, 0.13, 1.25),
+    "mirabelle_fruits.png": Fruits((236, 186, 62), 5, 0.1, blush=(222, 140, 62)),
+    "pear_fruits.png": Fruits((190, 184, 84), 1, 0.19, 1.15, neck=True),
+    "cherry_fruits.png": Fruits((176, 28, 40), 3, 0.11),
+    "amelanchier_fruits.png": Fruits((76, 40, 84), 7, 0.06),
+    "elder_fruits.png": Fruits((38, 26, 44), 90, 0.024),
+    "dogwood_fruits.png": Fruits((40, 38, 58), 30, 0.038),
+    "bramble_fruits.png": Fruits((44, 28, 50), 5, 0.09, grains=True),
+    "arbutus_fruits.png": Fruits((206, 58, 40), 3, 0.13, grains=True),
+    "hazel_fruits.png": Fruits((178, 126, 72), 3, 0.13, 1.1, cup=(134, 146, 78)),
+    "chestnut_fruits.png": Fruits((158, 146, 66), 2, 0.17, spikes=True),
+    # Brou encore vert.
+    "walnut_fruits.png": Fruits((126, 134, 62), 2, 0.16, 1.1),
+    "oak_fruits.png": Fruits((162, 118, 60), 2, 0.11, 1.5, cup=(116, 100, 74)),
+    "fig_fruits.png": Fruits((104, 62, 88), 2, 0.15, neck=True),
+    # Communes à toutes les espèces : la scène leur donne leur teinte.
+    "fallen_leaves.png": Litter((122, 88, 56), 26, 0.2, 0.3, veins=4),
+    "fallen_petals.png": Litter((252, 250, 250), 45, 0.06, 0.38),
 }
 
 
@@ -311,6 +375,101 @@ def _bouquet(draw: ImageDraw.ImageDraw, blossoms: Blossoms, rng: Random) -> None
         _flower(draw, blossoms, center, rng)
 
 
+def _catkins(draw: ImageDraw.ImageDraw, catkins: Catkins, rng: Random) -> None:
+    twig = SIZE * (0.9 - catkins.length)
+    draw.line([(SIZE / 2, 0), (SIZE / 2, twig)], fill=(104, 84, 60), width=round(SIZE * 0.016))
+    steps = 28
+    for index in range(catkins.count):
+        start = SIZE / 2, twig * (index + 1) / catkins.count
+        angle = pi / 2 + (1 if index % 2 else -1) * rng.uniform(0.05, 0.45)
+        length = SIZE * catkins.length * rng.uniform(0.8, 1)
+        for step, point in enumerate(_curve(start, angle, length, rng.uniform(-0.2, 0.2), steps)):
+            # Le bout et l'attache sont plus minces.
+            radius = SIZE * catkins.width * (0.35 + 0.65 * sin(pi * step / steps) ** 0.5)
+            for side in (-0.5, 0.5):
+                grain = (point[0] + side * radius, point[1] + rng.uniform(-0.3, 0.3) * radius)
+                _disc(draw, grain, 0.6 * radius, _shade(catkins.color, rng.uniform(0.78, 1.12)))
+
+
+def _fruit(draw: ImageDraw.ImageDraw, fruits: Fruits, center: Point, rng: Random) -> None:
+    x, y = center
+    radius = SIZE * fruits.radius * rng.uniform(0.88, 1.04)
+    color = _shade(fruits.color, rng.uniform(0.9, 1.08))
+    if fruits.spikes:
+        for _ in range(110):
+            end = _toward(center, rng.uniform(0, 2 * pi), radius * rng.uniform(1, 1.3))
+            tint = _shade(color, rng.uniform(0.75, 1.25))
+            draw.line([center, end], fill=tint, width=round(SIZE * 0.006))
+        _disc(draw, center, 0.8 * radius, _shade(color, 0.9))
+        for _ in range(60):
+            start = _toward(center, rng.uniform(0, 2 * pi), 0.8 * radius * sqrt(rng.random()))
+            end = _toward(start, rng.uniform(0, 2 * pi), 0.25 * radius)
+            tint = _shade(color, rng.uniform(0.75, 1.25))
+            draw.line([start, end], fill=tint, width=round(SIZE * 0.006))
+        return
+    if fruits.grains:
+        _disc(draw, center, 0.85 * radius, _shade(color, 0.7))
+        for index in range(22):
+            spot = _toward(center, index * 2.4, 0.78 * radius * sqrt((index + 0.5) / 22))
+            _disc(draw, spot, 0.2 * radius, _shade(color, rng.uniform(0.9, 1.3)))
+        return
+    tall = radius * fruits.stretch
+
+    def oval(share: float, aside: float, fill: Color) -> None:
+        left, top = x + aside * radius, y + aside * tall
+        box = [left - share * radius, top - share * tall]
+        draw.ellipse([*box, left + share * radius, top + share * tall], fill=fill)
+
+    if fruits.neck:
+        for step in range(9):
+            share = step / 8
+            spot = x, y - 1.5 * tall * (1 - share)
+            _disc(draw, spot, radius * (0.35 + 0.5 * share), _shade(color, 0.92))
+    # Ombre au bord, chair, puis reflet.
+    oval(1, 0, _shade(color, 0.82))
+    oval(0.86, -0.08, color)
+    if fruits.blush:
+        oval(0.6, 0.2, fruits.blush)
+    if fruits.radius > 0.05:
+        red, green, blue = (round(c + 0.35 * (255 - c)) for c in color)
+        oval(0.2, -0.4, (red, green, blue))
+    if fruits.cup:
+        size = 1.08
+        box = [x - size * radius, y - size * tall, x + size * radius, y + size * tall]
+        # Angles dans le sens horaire depuis la droite : le haut du fruit.
+        draw.chord(box, 195, 345, fill=fruits.cup)
+
+
+def _cluster(draw: ImageDraw.ImageDraw, fruits: Fruits, rng: Random) -> None:
+    """Fruits en éventail sous l'attache."""
+    margin = fruits.radius * max(1.35 if fruits.spikes else 1.1, fruits.stretch * 1.1)
+    highest = min(0.9 - margin, (2.4 if fruits.neck else 1.2) * margin + 0.08)
+    spread = min(0.6, 0.18 * (fruits.count - 1))
+    places = []
+    for index in range(fruits.count):
+        turn = spread * ((2 * index + 1) / fruits.count - 1) + rng.uniform(-0.08, 0.08)
+        x, y = _toward((0.5, 0), pi / 2 + turn, rng.uniform(highest, 0.97 - margin))
+        places.append((SIZE * min(0.98 - margin, max(0.02 + margin, x)), SIZE * y))
+    rng.shuffle(places)
+    for place in places:
+        draw.line([(SIZE / 2, 0), place], fill=PEDICEL, width=round(SIZE * 0.009))
+    for place in places:
+        _fruit(draw, fruits, place, rng)
+
+
+def _scatter(draw: ImageDraw.ImageDraw, litter: Litter, rng: Random) -> None:
+    leaf = Leaf(litter.color, litter.length, litter.width, 0.5, veins=litter.veins)
+    # Rien ne touche le bord de la case.
+    margin = 0.03 + 0.55 * litter.length
+    for _ in range(litter.count):
+        center = [SIZE * rng.uniform(margin, 1 - margin) for _ in range(2)]
+        angle = rng.uniform(0, 2 * pi)
+        length = SIZE * litter.length * rng.uniform(0.75, 1)
+        base = _toward((center[0], center[1]), angle, -length / 2)
+        color = _shade(litter.color, rng.uniform(0.75, 1.15))
+        _blade(draw, leaf, base, angle, length, color, rng.uniform(0.7, 1))
+
+
 def _bleed(image: Image.Image, color: Color) -> Image.Image:
     """Étend la couleur sous les pixels transparents, sinon les bords s'assombrissent de loin."""
     result = Image.new("RGBA", image.size, (*color, 255))
@@ -337,6 +496,12 @@ def foliage_png(name: str) -> bytes:
             _spray(draw, foliage, rng)
         elif isinstance(foliage, Blossoms):
             _bouquet(draw, foliage, rng)
+        elif isinstance(foliage, Catkins):
+            _catkins(draw, foliage, rng)
+        elif isinstance(foliage, Fruits):
+            _cluster(draw, foliage, rng)
+        elif isinstance(foliage, Litter):
+            _scatter(draw, foliage, rng)
         else:
             _branchlet(draw, foliage, rng)
         small = tile.resize((TILE, TILE), Image.Resampling.LANCZOS)

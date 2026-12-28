@@ -29,7 +29,7 @@ Les rameaux feuillés, renouvelés chaque année, glissent avec le bout de leur 
 
 ### Saisons (générateur 0.7.0)
 
-Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mois » dans une scène fixe, chaque année dans la croissance animée. Contrat dans `docs/contrats.md`. Hors périmètre : feuilles au sol, neige et course du soleil. **Pas encore essayé** : aspect, poids du fichier et fluidité.
+Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mois » dans une scène fixe, chaque année dans la croissance animée. Contrat dans `docs/contrats.md`. Hors périmètre : neige et course du soleil. **Pas encore essayé** : aspect, poids du fichier et fluidité.
 
 ### Floraison et rythme de la pousse (générateur 0.8.0)
 
@@ -50,7 +50,29 @@ Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mo
 | Ronce | Juin et juillet, blanc rosé |
 | Arbousier | Octobre à décembre, blanc |
 
-Hors périmètre : fruits, pétales au sol, chatons du noisetier, des saules et du bouleau. **Pas encore essayé** : le code n'a pas pu être exécuté lors de son écriture. Restent à vérifier la création d'une scène, l'aspect des fleurs et des nouveaux feuillages du genêt et de la ronce, le poids du fichier et la fluidité sur téléphone.
+**Pas encore essayé** : le code n'a pas pu être exécuté lors de son écriture. Restent à vérifier la création d'une scène, l'aspect des fleurs et des nouveaux feuillages du genêt et de la ronce, le poids du fichier et la fluidité sur téléphone.
+
+### Chatons, fruits et tapis au sol (générateur 0.9.0)
+
+- **Chatons et fruits** : des bouquets de plus, sur le même principe que les fleurs et avec la même taille minimale par espèce (`backend/app/flowers.py`). Un fruit apparaît petit, grossit, prend sa couleur, puis disparaît.
+- **Pétales au sol** : sous les fruitiers et l'amélanchier, à la couleur des fleurs. Chacun s'efface deux semaines après sa chute.
+- **Feuilles au sol** : sous les plantes détaillées qui perdent leurs feuilles, à leur couleur d'automne. Le tapis s'épaissit pendant la chute, brunit en hiver et disparaît en mars et avril. La forme des feuilles tombées est la même pour toutes les espèces.
+- Ce qui est hors saison n'est pas dessiné.
+
+| Espèce | Chatons (dates indicatives) | Fruits (dates indicatives) |
+|---|---|---|
+| Noisetier | Janvier à début mars, jaunes | Août et septembre |
+| Saules cendré et des vanniers | Mars et avril, argentés puis jaunes | |
+| Bouleau | Avril | |
+| Châtaignier | Juin et juillet, blanc crème | Septembre et octobre |
+| Cerisier, amélanchier | | Juin et juillet |
+| Pêcher | | Juillet à septembre |
+| Prunier, mirabellier, ronce, sureau | | Août et septembre |
+| Poirier, figuier | | Août à octobre |
+| Noyer, chêne, cornouiller sanguin | | Septembre et octobre |
+| Arbousier | | Octobre à décembre |
+
+Hors périmètre : chute dans l'air, vent, fruits au sol. Le saule blanc et l'aulne, qui ont une forme simple, n'ont ni chatons ni feuilles au sol. **Pas encore essayé** : là non plus, le code n'a pas pu être exécuté. Restent à vérifier la création d'une scène fixe et animée, l'aspect, le poids du fichier et la fluidité sur téléphone.
 
 ### Vitesse de lecture
 
