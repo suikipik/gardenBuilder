@@ -19,6 +19,7 @@ import {
   saveDraft,
 } from "./outbox";
 import { PhotoIdentification, PlantNetSettings } from "./PlantNet";
+import { usePosition } from "./usePosition";
 
 const LAST_SURVEY = "garden-last-survey";
 const MAX_PHOTOS = 12;
@@ -35,33 +36,6 @@ function useObjectUrls(blobs: Blob[]) {
   const urls = useMemo(() => blobs.map((blob) => URL.createObjectURL(blob)), [blobs]);
   useEffect(() => () => urls.forEach((url) => URL.revokeObjectURL(url)), [urls]);
   return urls;
-}
-
-/** Position suivie tant que la page est ouverte : le GPS s'affine avec le temps. */
-function usePosition() {
-  const [fix, setFix] = useState<GeolocationPosition | null>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!("geolocation" in navigator)) {
-      setError("Ce téléphone ne donne pas sa position.");
-      return;
-    }
-    const watch = navigator.geolocation.watchPosition(
-      (position) => {
-        setFix(position);
-        setError("");
-      },
-      ({ code }) =>
-        setError(
-          code === 1
-            ? "Position refusée. Autorisez-la dans les réglages du site."
-            : "Position introuvable pour l'instant.",
-        ),
-      { enableHighAccuracy: true, maximumAge: 5000 },
-    );
-    return () => navigator.geolocation.clearWatch(watch);
-  }, []);
-  return { fix, error };
 }
 
 export function SurveyPage({ projectId }: { projectId: string }) {
@@ -343,6 +317,11 @@ export function SurveyPage({ projectId }: { projectId: string }) {
         </section>
       )}
 
+      <p>
+        <a className="big-link" href={`#/trace/${projectId}`}>
+          Contours et repères
+        </a>
+      </p>
       <p>
         <a className="big-link" href={`#/assistant/${projectId}`}>
           Parler à Claude

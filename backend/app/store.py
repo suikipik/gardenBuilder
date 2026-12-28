@@ -12,6 +12,8 @@ from app.assets import asset_key
 from app.models import (
     MAX_PLANTS,
     Calibration,
+    Georeference,
+    GeoreferenceInput,
     Inventory,
     Manifest,
     Parcel,
@@ -226,6 +228,15 @@ class Store:
                 )
                 """
             )
+            # À part du projet : ces coordonnées GPS ne figurent dans aucune de ses copies.
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS georeferences (
+                    project_id TEXT PRIMARY KEY REFERENCES projects (id),
+                    data TEXT NOT NULL
+                )
+                """
+            )
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -338,6 +349,10 @@ class Store:
                 _recalibrate(project.inventory.plants, old, new)
                 if parcel.terrain:
                     parcel.terrain = _recalibrate_terrain(parcel.terrain, old, new)
+                if georeference := self._load_georeference(db, project_id):
+                    for point in georeference.control_points:
+                        point.position_m = _same_pixel(point.position_m, old, new)
+                    self._save_georeference(db, project_id, georeference)
                 # Les simulations déjà calculées, elles, ne changent pas.
                 for scenario in self._load_scenarios(db, project_id):
                     _recalibrate([scenario.candidate], old, new)
@@ -362,6 +377,36 @@ class Store:
             self._touch(project)
             self._save(db, project)
         return project
+
+    @staticmethod
+    def _load_georeference(db: sqlite3.Connection, project_id: str) -> Georeference | None:
+        row = db.execute(
+            "SELECT data FROM georeferences WHERE project_id = ?", (project_id,)
+        ).fetchone()
+        return Georeference.model_validate_json(row["data"]) if row else None
+
+    @staticmethod
+    def _save_georeference(
+        db: sqlite3.Connection, project_id: str, georeference: Georeference
+    ) -> None:
+        db.execute(
+            "INSERT OR REPLACE INTO georeferences (project_id, data) VALUES (?, ?)",
+            (project_id, georeference.model_dump_json()),
+        )
+
+    def georeference(self, project_id: str) -> Georeference | None:
+        with self.transaction() as db:
+            self._load(db, project_id)
+            return self._load_georeference(db, project_id)
+
+    def set_georeference(self, project_id: str, definition: GeoreferenceInput) -> Georeference:
+        """Le jardin ne change pas : sa révision non plus."""
+        georeference = Georeference(**dict(definition), calibrated_at=datetime.now(UTC))
+        with self.transaction() as db:
+            if self._load(db, project_id).plan is None:
+                raise ConflictError("Enregistrez le plan avant de le caler sur le GPS.")
+            self._save_georeference(db, project_id, georeference)
+        return georeference
 
     def set_inventory(
         self, project_id: str, inventory: Inventory, *, expected_revision: int | None = None

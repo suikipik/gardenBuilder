@@ -318,6 +318,11 @@ export function PlanEditor({ project, onSaved }: Props) {
       )}
       {/* Plan enregistré, et non le brouillon : la photo ne bouge pas pendant qu'on trace dessous. */}
       {project.plan && <PlanView parcel={project.plan.parcel} wide />}
+      {project.plan && (
+        <p>
+          <a href={`#/trace/${project.id}`}>Contours et repères au GPS</a>
+        </p>
+      )}
       {/* Verrouillé pendant l'enregistrement pour ne perdre aucune modification. */}
       <EditPanel
         title={project.plan ? "Modifier le plan" : "Tracer le plan"}

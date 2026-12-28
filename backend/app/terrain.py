@@ -1,6 +1,6 @@
-"""Import d'un modèle de terrain : fichiers ASC en Lambert-93, calés par des repères GPS.
+"""Calage GPS du plan, et import d'un modèle de terrain : fichiers ASC en Lambert-93.
 
-Tout se passe ici : aucune position n'est envoyée à un service, ni enregistrée.
+Tout se passe ici : aucune position n'est envoyée à un service.
 """
 
 from datetime import UTC, datetime
@@ -10,7 +10,15 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
-from app.models import MAX_TERRAIN_NODES, ControlPoint, Point, Terrain
+from app.models import (
+    MAX_TERRAIN_NODES,
+    ControlPoint,
+    GeoPoint,
+    Georeference,
+    GeoreferenceState,
+    Point,
+    Terrain,
+)
 
 Array = NDArray[np.float64]
 
@@ -23,6 +31,8 @@ MARGIN_M = 20
 # Les altitudes sont arrondies à 0,1 m : sans lissage, un sol en pente douce ferait des marches.
 # Écart type d'une moyenne pondérée qui porte sur 5 m environ.
 SMOOTHING_M = 2
+# Avec un GPS à quelques mètres près, des repères plus proches donneraient une rotation au hasard.
+MIN_GEOREFERENCE_SPREAD_M = 10
 
 
 class TerrainError(Exception):
@@ -136,8 +146,13 @@ class Fit(NamedTuple):
     error_m: float
 
     def to_lambert93(self, points: Array) -> Array:
-        turn = np.array([[cos(self.angle), -sin(self.angle)], [sin(self.angle), cos(self.angle)]])
-        return points @ turn.T + self.shift
+        return points @ self._turn().T + self.shift
+
+    def to_plan(self, points: Array) -> Array:
+        return (points - self.shift) @ self._turn()
+
+    def _turn(self) -> Array:
+        return np.array([[cos(self.angle), -sin(self.angle)], [sin(self.angle), cos(self.angle)]])
 
 
 def fit_points(points: list[ControlPoint]) -> Fit:
@@ -154,6 +169,34 @@ def fit_points(points: list[ControlPoint]) -> Fit:
     shift = ground.mean(0) - turned.to_lambert93(plan).mean(0)
     residuals = turned.to_lambert93(plan) + shift - ground
     return Fit(angle, shift, sqrt((residuals**2).sum(1).mean()))
+
+
+def check_georeference(points: list[ControlPoint]) -> None:
+    fit_points(points)
+    plan = np.array([point.position_m for point in points])
+    ground = np.array([to_lambert93(p.latitude_deg, p.longitude_deg) for p in points])
+    if min(hypot(*np.ptp(side, axis=0)) for side in (plan, ground)) < MIN_GEOREFERENCE_SPREAD_M:
+        raise TerrainError(
+            f"Prenez des repères éloignés d'au moins {MIN_GEOREFERENCE_SPREAD_M} m,"
+            " si possible aux deux bouts du terrain."
+        )
+
+
+def describe_georeference(georeference: Georeference) -> GeoreferenceState:
+    return GeoreferenceState(
+        calibrated_at=georeference.calibrated_at,
+        point_count=len(georeference.control_points),
+        fit_error_m=round(fit_points(georeference.control_points).error_m, 2),
+    )
+
+
+def locate(georeference: Georeference, points: list[GeoPoint]) -> list[Point]:
+    """Positions sur le plan, en mètres, de lieux donnés par le GPS."""
+    if not points:
+        return []
+    ground = np.array([to_lambert93(p.latitude_deg, p.longitude_deg) for p in points])
+    plan = fit_points(georeference.control_points).to_plan(ground)
+    return [(x, y) for x, y in np.round(plan, 2).tolist()]
 
 
 def build_terrain(

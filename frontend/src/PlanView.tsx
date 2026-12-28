@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import type { Parcel, Plant, PlantKind } from "./api";
 import { area, centroid, gridStep, pathLength, type Point } from "./geometry";
 import { formatNumber, KIND_LABEL, letter, ZONE_LABELS } from "./labels";
@@ -31,6 +31,8 @@ interface Props {
   wide?: boolean;
   onSelect?: (id: string) => void;
   onHover?: (id?: string) => void;
+  /** Tracés SVG superposés, en mètres, ordonnées inversées. */
+  children?: ReactNode;
 }
 
 /** Plan métrique. Le SVG utilise y vers le bas : les ordonnées sont inversées à l'affichage. */
@@ -43,6 +45,7 @@ export function PlanView({
   wide = false,
   onSelect,
   onHover,
+  children,
 }: Props) {
   const clipId = useId();
   const { terrain } = parcel;
@@ -235,6 +238,7 @@ export function PlanView({
             </g>
           );
         })}
+        {children}
         <g
           className="north"
           transform={`translate(${maxX + margin / 2} ${-maxY - margin / 2}) rotate(${parcel.north_angle_deg}) scale(${unit})`}

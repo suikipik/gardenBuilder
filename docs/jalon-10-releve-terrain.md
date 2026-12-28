@@ -37,4 +37,4 @@ Remote Control, la fonction officielle de Claude Code, a d'abord été essayée.
 
 ## Suite possible
 
-Afficher les relevés sur le plan, avec leur cercle de précision. Il faut pour cela garder le calage GPS du jardin, que l'import du relief calcule puis oublie. Ensuite viendra l'assistant qui guide les prises de vue.
+Afficher les relevés sur le plan, avec leur cercle de précision. Le calage GPS du jardin, gardé depuis la page « Contours et repères », le permet désormais. Ensuite viendra l'assistant qui guide les prises de vue.

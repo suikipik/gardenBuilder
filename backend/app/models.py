@@ -121,12 +121,42 @@ class Terrain(BaseModel):
         return self
 
 
-class ControlPoint(BaseModel):
-    """Même lieu vu par le GPS et sur le plan. Sert au calage, jamais enregistré."""
+class GeoPoint(BaseModel):
+    """Lieu en France métropolitaine, seule zone couverte par le Lambert-93."""
 
     latitude_deg: Annotated[FiniteFloat, Field(ge=41, le=52)]
     longitude_deg: Annotated[FiniteFloat, Field(ge=-6, le=11)]
+
+
+class ControlPoint(GeoPoint):
+    """Même lieu vu par le GPS et sur le plan."""
+
     position_m: Point
+
+
+class GeoreferenceInput(BaseModel):
+    """Calage GPS du jardin. Reste dans la base locale, à part du projet."""
+
+    schema_version: Literal["1.0"] = "1.0"
+    control_points: Annotated[list[ControlPoint], Field(max_length=50)]
+
+
+class Georeference(GeoreferenceInput):
+    calibrated_at: datetime
+
+
+class GeoreferenceState(BaseModel):
+    """Résumé du calage, sans aucune coordonnée géographique."""
+
+    schema_version: Literal["1.0"] = "1.0"
+    calibrated_at: datetime
+    point_count: int
+    # Écart quadratique moyen entre les repères GPS et leur position sur le plan.
+    fit_error_m: float
+
+
+class LocateInput(BaseModel):
+    points: Annotated[list[GeoPoint], Field(max_length=500)]
 
 
 class Parcel(ParcelInput):

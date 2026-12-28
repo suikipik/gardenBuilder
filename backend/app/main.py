@@ -20,12 +20,16 @@ from app.assistant import (
 from app.catalog import CATALOG, Species
 from app.models import (
     ControlPoint,
+    GeoreferenceInput,
+    GeoreferenceState,
     Inventory,
+    LocateInput,
     Name,
     Observation,
     ObservationInput,
     Overview,
     PlanInput,
+    Point,
     Project,
     ProjectInput,
     ProjectListItem,
@@ -55,11 +59,14 @@ from app.terrain import (
     MAX_TERRAIN_FILES,
     TerrainError,
     build_terrain,
+    check_georeference,
+    describe_georeference,
+    locate,
 )
 from app.transcription import TranscriptionWorker, available_loader
 from app.worker import RenderWorker
 
-API_VERSION = "0.13.0"
+API_VERSION = "0.14.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -180,6 +187,24 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     @app.delete("/api/projects/{project_id}/terrain")
     def delete_terrain(project_id: str) -> Project:
         return store.set_terrain(project_id, None)
+
+    @app.get("/api/projects/{project_id}/georeference")
+    def get_georeference(project_id: str) -> GeoreferenceState | None:
+        georeference = store.georeference(project_id)
+        return describe_georeference(georeference) if georeference else None
+
+    @app.put("/api/projects/{project_id}/georeference")
+    def put_georeference(project_id: str, georeference: GeoreferenceInput) -> GeoreferenceState:
+        check_georeference(georeference.control_points)
+        return describe_georeference(store.set_georeference(project_id, georeference))
+
+    @app.post("/api/projects/{project_id}/georeference/locate")
+    def locate_points(project_id: str, body: LocateInput) -> list[Point]:
+        """Convertit sans rien enregistrer. En POST : aucune position dans une adresse."""
+        georeference = store.georeference(project_id)
+        if georeference is None:
+            raise ConflictError("Calez d'abord le jardin sur le GPS.")
+        return locate(georeference, body.points)
 
     @app.put("/api/projects/{project_id}/inventory")
     def put_inventory(project_id: str, inventory: Inventory) -> Project:

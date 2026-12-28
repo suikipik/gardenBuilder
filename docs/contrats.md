@@ -25,17 +25,27 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - `heights_m` : lignes de hauteurs, de bas en haut du plan, relatives au point le plus bas. `origin_m` est le premier nœud, `spacing_m` le pas (2 m, plus pour un très grand terrain). La grille dépasse le contour de 20 m.
 - `source`, `imported_on` et `fit_error_m`, l'écart quadratique moyen du calage.
 - **Entrées** (formulaire) : `files`, des dalles ASC en Lambert-93, et `control_points`, au moins deux lieux donnés par leur latitude, leur longitude et leur position sur le plan. Le calage est une rotation et une translation ; l'échelle du plan est conservée.
-- Ni les points GPS, ni les altitudes réelles, ni les noms de fichiers ne sont enregistrés, et rien n'est envoyé à un service externe.
+- Ni ces points GPS, ni les altitudes réelles, ni les noms de fichiers ne sont enregistrés, et rien n'est envoyé à un service externe.
 - Les altitudes sont lissées sur 5 m environ. Un relief qui ne couvre pas la parcelle et ses abords est refusé.
 - Quand la calibration change, l'API déplace le relief avec la photo, comme les plantes. Ses hauteurs ne changent pas.
 - Le relief est copié avec la parcelle dans chaque simulation et chaque RenderSpec.
+
+### Calage GPS (`schema_version` 1.0)
+
+`PUT /api/projects/{id}/georeference` enregistre ou remplace le calage, `GET` en donne le résumé (`calibrated_at`, `point_count`, `fit_error_m`) ou `null`.
+
+- `control_points` : des lieux donnés par leur latitude, leur longitude et leur position sur le plan. Au moins deux, éloignés de 10 m ou plus. Même calcul que pour le relief : une rotation et une translation.
+- Il est gardé dans une table à part de la base locale : ni le projet, ni les simulations, ni les rendus ne le contiennent, aucune réponse ne rend ses coordonnées et `revision` ne change pas.
+- Quand la calibration change, l'API garde chaque repère sur le même pixel de la photo.
+- `POST …/georeference/locate` convertit des `points` (latitude, longitude) en mètres sur le plan, sans rien enregistrer.
+- La page « Contours et repères » garde ses points GPS dans le navigateur du téléphone. « Ajouter au plan » passe par les enregistrements habituels du plan ou de l'inventaire, en mètres.
 
 ## Inventaire (`schema_version` 1.0)
 
 - `plants` : espèce du catalogue, nom, position, hauteur, diamètre de couronne, confiance dans l'espèce (0 à 1) et source (`manual`).
 - Le catalogue (`GET /api/species`) distingue `tree`, `shrub` et `groundcover`. Une zone végétalisée est représentée par un disque. Les dimensions proposées sont des valeurs de départ indicatives.
 - L'inventaire exige un plan enregistré et se sauvegarde séparément.
-- Quand la calibration change, l'API recalcule la position des plantes pour qu'elles restent sur le même pixel de la photo. Les hauteurs et couronnes, saisies en mètres, ne changent pas. C'est, avec celle du relief, la seule conversion de pixels faite hors de l'interface.
+- Quand la calibration change, l'API recalcule la position des plantes pour qu'elles restent sur le même pixel de la photo. Les hauteurs et couronnes, saisies en mètres, ne changent pas. C'est, avec celle du relief et du calage GPS, la seule conversion de pixels faite hors de l'interface.
 
 ## Simulation (`schema_version` 1.0)
 
@@ -97,7 +107,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - Un relevé est un constat : il ne change ni le plan, ni l'inventaire, ni `revision`.
 - `observation_id` est un UUID choisi par le téléphone. Renvoyer le même relevé après une coupure rend celui déjà enregistré.
 - **Envoi** (formulaire) : `observation` (`captured_at` avec fuseau, `note`, `position`), jusqu'à 12 `photos` et un `audio`. Il faut au moins une photo, un mémo ou une note.
-- `position` : latitude, longitude, précision annoncée et heure de la mesure. C'est celle du téléphone, pas du sujet. Seule donnée en degrés enregistrée par l'application, elle reste dans la base locale et n'est pas convertie en position sur le plan.
+- `position` : latitude, longitude, précision annoncée et heure de la mesure. C'est celle du téléphone, pas du sujet. Elle reste dans la base locale, comme le calage GPS, et n'est pas convertie en position sur le plan.
 - Les photos sont redressées, réduites à 2560 px et réenregistrées sans métadonnées, dans `data/observations/`.
 - `transcript` : `pending`, `completed` ou `failed`. Whisper tourne sur le Mac. Sans le groupe `voice`, le mémo reste en attente ; un échec est retenté au démarrage suivant.
 - `identifications` : par identifiant de photo, les 3 meilleures espèces de Pl@ntNet (`name` français ou `null`, `latin_name`, `score` de 0 à 1), l'heure et `remaining_requests`, le quota restant s'il est donné. Liste vide : aucune espèce reconnue. Ce sont des propositions : elles ne changent pas l'inventaire.

@@ -64,6 +64,22 @@ export function centroid(points: Point[]): Point {
   return sum === 0 ? points[0]! : [cx / (3 * sum), cy / (3 * sum)];
 }
 
+/** Vrai si deux côtés non voisins du polygone se coupent. */
+export function selfIntersects(points: Point[]): boolean {
+  const n = points.length;
+  const side = (a: Point, b: Point, c: Point) =>
+    Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if ((j + 1) % n === i) continue;
+      const [a, b] = [points[i]!, points[i + 1]!];
+      const [c, d] = [points[j]!, points[(j + 1) % n]!];
+      if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true;
+    }
+  }
+  return false;
+}
+
 export function pathLength(points: Point[]): number {
   return points.slice(1).reduce((sum, point, i) => sum + distance(points[i]!, point), 0);
 }

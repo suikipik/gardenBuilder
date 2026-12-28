@@ -302,7 +302,32 @@ export interface ControlPoint {
   position_m: Point;
 }
 
-/** Les points GPS servent au calage ; l'API ne les enregistre pas. */
+/** Calage GPS du jardin ; ses coordonnées restent dans la base du Mac. */
+export interface Georeference {
+  calibrated_at: string;
+  point_count: number;
+  fit_error_m: number;
+}
+
+export const getGeoreference = (id: string, signal?: AbortSignal) =>
+  request<Georeference | null>(`/projects/${id}/georeference`, { signal });
+
+export const saveGeoreference = (id: string, points: ControlPoint[]) =>
+  request<Georeference>(`/projects/${id}/georeference`, json("PUT", { control_points: points }));
+
+/** Positions sur le plan, en mètres, de lieux donnés par le GPS. Rien n'est enregistré. */
+export const locatePoints = (
+  id: string,
+  points: Pick<ObservationPosition, "latitude_deg" | "longitude_deg">[],
+) =>
+  request<Point[]>(`/projects/${id}/georeference/locate`, {
+    ...json("POST", {
+      points: points.map(({ latitude_deg, longitude_deg }) => ({ latitude_deg, longitude_deg })),
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+
+/** Ici, les points GPS ne servent qu'à caler le relief ; l'API ne les enregistre pas. */
 export function importTerrain(id: string, files: File[], points: ControlPoint[]) {
   const body = new FormData();
   for (const file of files) body.append("files", file);
