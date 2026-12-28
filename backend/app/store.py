@@ -32,6 +32,7 @@ from app.models import (
     Simulation,
     SimulationParameters,
     Terrain,
+    Watercourse,
 )
 from app.simulation import simulate
 
@@ -409,8 +410,14 @@ class Store:
         return georeference
 
     def set_inventory(
-        self, project_id: str, inventory: Inventory, *, expected_revision: int | None = None
+        self,
+        project_id: str,
+        inventory: Inventory,
+        *,
+        watercourses: Iterable[Watercourse] | None = None,
+        expected_revision: int | None = None,
     ) -> Project:
+        """Remplace l'inventaire et, s'ils sont donnés, les ruisseaux, en une seule révision."""
         with self.transaction() as db:
             project = self._load(db, project_id)
             if expected_revision not in (None, project.revision):
@@ -418,6 +425,8 @@ class Store:
             if project.plan is None:
                 raise ConflictError("Enregistrez le plan avant de placer des plantes.")
             project.inventory = inventory
+            if watercourses is not None:
+                project.plan.parcel.watercourses = list(watercourses)
             self._touch(project)
             self._save(db, project)
         return project

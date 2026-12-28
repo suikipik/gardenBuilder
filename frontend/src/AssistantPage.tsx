@@ -5,9 +5,15 @@ import {
   actOnAssistant,
   dictate,
   getAssistant,
+  getProject,
+  type Project,
   sendMessage,
+  type Watercourse,
 } from "./api";
 import { type Recording, startRecording } from "./capture";
+import { area } from "./geometry";
+import { PlanView } from "./PlanView";
+import { StreamPreview } from "./StreamPreview";
 
 const STATUS = {
   idle: "",
@@ -16,6 +22,43 @@ const STATUS = {
   checking: "Le Mac vérifie le code…",
   deploying: "Mise en service… L'application redémarre.",
 };
+
+interface PlanPreviewProps {
+  projectId: string;
+  revision: number;
+  watercourses: Watercourse[];
+}
+
+/** Plan avec les ruisseaux proposés et le sens de l'eau. */
+function PlanPreview({ projectId, revision, watercourses }: PlanPreviewProps) {
+  const [project, setProject] = useState<Project>();
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getProject(projectId, controller.signal)
+      .then(setProject)
+      .catch((cause: Error) => {
+        if (!controller.signal.aborted) setError(cause.message);
+      });
+    return () => controller.abort();
+  }, [projectId]);
+
+  if (error) return <p role="alert">Aperçu indisponible. {error}</p>;
+  if (!project?.plan) return <p>Chargement de l'aperçu…</p>;
+  if (project.revision !== revision) {
+    return <p role="alert">Le jardin a changé depuis cette proposition. Redemandez-la.</p>;
+  }
+  const { parcel } = project.plan;
+  const arrow = Math.sqrt(area(parcel.boundary)) / 25;
+  return (
+    <PlanView parcel={{ ...parcel, watercourses }}>
+      {watercourses.map(({ id, path, width_m }) => (
+        <StreamPreview key={id} path={path} width={width_m} arrow={arrow} />
+      ))}
+    </PlanView>
+  );
+}
 
 export function AssistantPage({ projectId }: { projectId: string }) {
   const [state, setState] = useState<AssistantState>();
@@ -131,6 +174,14 @@ export function AssistantPage({ projectId }: { projectId: string }) {
               <li key={index}>{line}</li>
             ))}
           </ul>
+          {garden.watercourses && (
+            <PlanPreview
+              key={`${garden.project_id}-${garden.revision}`}
+              projectId={garden.project_id}
+              revision={garden.revision}
+              watercourses={garden.watercourses}
+            />
+          )}
           <div className="toolbar">
             <button type="button" className="primary" disabled={blocked} onClick={act("apply")}>
               Appliquer au jardin

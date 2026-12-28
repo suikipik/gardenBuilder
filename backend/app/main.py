@@ -66,7 +66,7 @@ from app.terrain import (
 from app.transcription import TranscriptionWorker, available_loader
 from app.worker import RenderWorker
 
-API_VERSION = "0.14.0"
+API_VERSION = "0.15.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 

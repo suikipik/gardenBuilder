@@ -126,7 +126,7 @@ Une seule conversation avec Claude Code, dans `data/assistant/state.json`. Activ
 
 - `status` : `idle`, `thinking`, `implementing`, `checking` ou `deploying`. Le travail continue si le téléphone se déconnecte.
 - `POST …/messages` : Claude reçoit le plan, l'inventaire et les relevés à traiter, sans position GPS. Il n'a que des outils de lecture ; la base et le relief lui sont interdits.
-- `garden` : proposition validée comme une saisie à la main, liée à une `revision`. `POST …/garden` l'applique, sauf si le jardin a changé, et marque les relevés comme traités.
+- `garden` : plantes et ruisseaux proposés, validés comme une saisie à la main et liés à une `revision`. `watercourses` contient tous les ruisseaux du plan corrigé, ou `null` si aucun ne change ; contour, zones, échelle et relief ne sont jamais modifiés. `POST …/garden` applique le tout en une seule révision, sauf si le jardin a changé, et marque les relevés comme traités.
 - `POST …/code` : implémente le plan validé dans le dossier voisin `…-assistant`, sur une branche `assistant/…`. Le serveur commite et relance lui-même `make check` : lint, types, build et données privées dans le diff.
 - `POST …/code/deploy` : seulement si la vérification passe et que `main` n'a pas bougé. Si la nouvelle version ne démarre pas, la précédente revient et rien n'est poussé. Sinon, `main` est poussée sur GitHub ; un envoi raté est signalé sans annuler le déploiement.
 - `POST …/dictation` : transcrit une demande sans conserver le son.
@@ -143,5 +143,6 @@ Une seule conversation avec Claude Code, dans `data/assistant/state.json`. Activ
 - Une zone dessinée (boisement, massif) ne pousse pas et ne fait pas d'ombre : seules les plantes de l'inventaire comptent.
 - Les ombres et leur surface sont calculées sur un sol plat, même s'il y a un relief. En 3D, elles suivent la pente.
 - Le relief vient d'un modèle au mètre lissé : il montre un vallon, pas un muret ni un talus étroit.
+- En 3D, deux ruisseaux qui se rejoignent gardent chacun leur niveau d'eau : une petite marche est possible à la jonction.
 - L'échelle est uniforme : la perspective n'est pas corrigée, donc une photo oblique donne des mesures fausses.
 - Les espèces de l'inventaire sont saisies ou validées à la main, même avec l'aide de Pl@ntNet ; `confidence` ne vaut que ce que vaut l'observation.

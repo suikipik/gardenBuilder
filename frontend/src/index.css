@@ -484,6 +484,10 @@ polyline.trace {
   margin: 0;
 }
 
+.card .plan {
+  justify-self: stretch;
+}
+
 .contours path {
   fill: none;
   stroke: light-dark(#8a5a2b, #d0a070);

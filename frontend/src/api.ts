@@ -502,7 +502,13 @@ export interface AssistantState {
   project_id: string | null;
   messages: { role: "user" | "claude"; text: string; at: string }[];
   error: string | null;
-  garden: { project_id: string; changes: string[] } | null;
+  garden: {
+    project_id: string;
+    revision: number;
+    changes: string[];
+    /** Tous les ruisseaux du plan corrigé ; `null` si aucun ne change. */
+    watercourses: Watercourse[] | null;
+  } | null;
   plan_ready: boolean;
   change: { title: string; files: string; checks: Record<string, boolean> } | null;
 }

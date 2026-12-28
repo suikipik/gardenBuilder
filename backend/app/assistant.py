@@ -16,6 +16,8 @@ import subprocess
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from itertools import count, pairwise
+from math import dist
 from pathlib import Path
 from threading import RLock, Thread
 from typing import Annotated, Any, Literal
@@ -23,7 +25,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 
 from app.catalog import CATALOG, SPECIES
-from app.models import Inventory, ObjectId, Plant, Project
+from app.models import Inventory, ObjectId, ParcelInput, Plant, Project, Watercourse
 from app.observations import ObservationStore, describe
 from app.store import ConflictError, Store
 
@@ -89,6 +91,19 @@ class PlantChange(BaseModel):
     confidence: float
 
 
+class PathPoint(BaseModel):
+    x_m: float
+    y_m: float
+
+
+class WatercourseChange(BaseModel):
+    # Vide pour un nouveau ruisseau.
+    id: str = ""
+    # De l'amont vers l'aval.
+    path: list[PathPoint]
+    width_m: float
+
+
 class Answer(BaseModel):
     """Réponse structurée exigée de Claude pendant la discussion."""
 
@@ -96,6 +111,8 @@ class Answer(BaseModel):
     kind: Literal["answer", "garden", "code"]
     plants: list[PlantChange]
     removed_plant_ids: list[str]
+    watercourses: list[WatercourseChange]
+    removed_watercourse_ids: list[str]
     observation_ids: list[str]
 
 
@@ -132,6 +149,8 @@ class GardenProposal(BaseModel):
     revision: int
     plants: list[Plant]
     removed_plant_ids: list[str]
+    # Tous les ruisseaux du plan corrigé ; absent si aucun ne change.
+    watercourses: list[Watercourse] | None = None
     observation_ids: list[str]
     changes: list[str]
 
@@ -201,6 +220,56 @@ def _describe_change(old: Plant | None, new: Plant) -> str:
     return f"Modifier « {old.name} » : {', '.join(details) or 'aucun changement'}"
 
 
+def _stream_size(stream: Watercourse) -> str:
+    length = sum(dist(a, b) for a, b in pairwise(stream.path))
+    return f"{_number(length)} m de long, {_number(stream.width_m)} m de large"
+
+
+def _describe_stream(old: Watercourse | None, new: Watercourse) -> str:
+    if old is None:
+        return f"Ajouter un ruisseau : {_stream_size(new)}"
+    if old == new:
+        return f"Modifier un ruisseau : aucun changement ({_stream_size(new)})"
+    if _stream_size(old) == _stream_size(new):
+        return f"Modifier le tracé d'un ruisseau : {_stream_size(new)}"
+    return f"Modifier un ruisseau : {_stream_size(old)} → {_stream_size(new)}"
+
+
+def _change_streams(project: Project, answer: Answer) -> tuple[list[Watercourse] | None, list[str]]:
+    """Ruisseaux du plan corrigé et leurs changements ; le reste du plan ne bouge pas."""
+    if not answer.watercourses and not answer.removed_watercourse_ids:
+        return None, []
+    if project.plan is None:
+        raise AssistantError("Enregistrez le plan avant de tracer un ruisseau.")
+    parcel = project.plan.parcel
+    known = {stream.id: stream for stream in parcel.watercourses}
+    asked = [change.id for change in answer.watercourses if change.id]
+    asked += answer.removed_watercourse_ids
+    if unknown := [key for key in asked if key not in known]:
+        raise AssistantError(f"La proposition cite un ruisseau inconnu : {', '.join(unknown)}.")
+    if len(set(asked)) != len(asked):
+        raise AssistantError("La proposition modifie deux fois le même ruisseau.")
+    taken = known.keys() | {zone.id for zone in parcel.zones}
+    free = (key for n in count(1) if (key := f"claude-stream-{n}") not in taken)
+    streams, changes = dict(known), []
+    for change in answer.watercourses:
+        old = known.get(change.id)
+        stream = Watercourse(
+            id=change.id or next(free),
+            path=[(point.x_m, point.y_m) for point in change.path],
+            width_m=change.width_m,
+            # Un ruisseau modifié garde sa hauteur d'eau.
+            water_drop_m=old.water_drop_m if old else None,
+        )
+        streams[stream.id] = stream
+        changes.append(_describe_stream(old, stream))
+    for key in answer.removed_watercourse_ids:
+        changes.append(f"Retirer un ruisseau : {_stream_size(streams.pop(key))}")
+    # Mêmes règles que pour un plan saisi à la main : nombre de ruisseaux, identifiants uniques.
+    others = parcel.model_dump(exclude={"parcel_id", "terrain", "watercourses"})
+    return ParcelInput(**others, watercourses=list(streams.values())).watercourses, changes
+
+
 def build_proposal(project: Project, answer: Answer) -> GardenProposal:
     """Vérifie la réponse de Claude avec les mêmes contrats qu'une saisie à la main."""
     known = {plant.id: plant for plant in project.inventory.plants}
@@ -222,14 +291,17 @@ def build_proposal(project: Project, answer: Answer) -> GardenProposal:
             )
             plants.append(plant)
             changes.append(_describe_change(known.get(change.id), plant))
+        watercourses, stream_changes = _change_streams(project, answer)
         proposal = GardenProposal(
             project_id=project.id,
             revision=project.revision,
             plants=plants,
             removed_plant_ids=answer.removed_plant_ids,
+            watercourses=watercourses,
             observation_ids=answer.observation_ids,
             changes=changes
-            + [f"Retirer « {known[key].name} »" for key in answer.removed_plant_ids],
+            + [f"Retirer « {known[key].name} »" for key in answer.removed_plant_ids]
+            + stream_changes,
         )
         merge_inventory(project, proposal)
     except ValidationError as error:
@@ -253,11 +325,17 @@ téléphone, souvent dehors et à la voix : le texte peut contenir des erreurs d
 
 Réponds en français, court, en texte simple (pas de Markdown, pas de tableau). Tu ne peux rien \
 modifier toi-même. Choisis `kind` :
-- `answer` : une réponse ou une question. `plants` et `removed_plant_ids` restent vides.
-- `garden` : tu proposes de mettre à jour l'inventaire. Mets dans `plants` les seules plantes \
-ajoutées (`id` vide) ou modifiées (`id` existant, tous les champs remplis), et explique dans \
-`reply` ce que tu as vu, ce qui est dit dans le mémo et ce que tu supposes. `confidence`, de 0 à \
-1, porte sur l'espèce. L'utilisateur validera avec un bouton.
+- `answer` : une réponse ou une question. Les listes de plantes et de ruisseaux restent vides.
+- `garden` : tu proposes de mettre à jour les plantes, les ruisseaux ou les deux. Mets \
+dans `plants` les seules plantes ajoutées (`id` vide) ou modifiées (`id` existant, tous les \
+champs remplis), et explique dans `reply` ce que tu as vu, ce qui est dit dans le mémo \
+et ce que tu supposes. `confidence`, de 0 à 1, porte sur l'espèce. Mets dans \
+`watercourses` les seuls ruisseaux ajoutés (`id` vide) ou modifiés (`id` existant, tracé complet), \
+et dans `removed_watercourse_ids` ceux à retirer. `path` va de l'amont vers l'aval. Un affluent \
+est un ruisseau à part : son dernier point est aussi un point du ruisseau rejoint et, s'il sort \
+d'une mare, son premier point est sur le bord de la mare. Tu ne peux changer ni le contour, ni \
+les zones, ni l'échelle, ni le relief. L'utilisateur verra un aperçu des ruisseaux, puis \
+validera avec un bouton.
 - `code` : il demande une amélioration de l'application. Lis CLAUDE.md et le code concerné, puis \
 donne dans `reply` ta compréhension, un plan numéroté et ce qu'il verra. Il validera avec un bouton.
 
@@ -553,14 +631,13 @@ class Assistant:
             self._store.set_inventory(
                 project.id,
                 merge_inventory(project, proposal),
+                watercourses=proposal.watercourses,
                 expected_revision=proposal.revision,
             )
             for key in proposal.observation_ids:
                 self._observations.set_processed(project.id, key, processed=True)
-            count = len(proposal.changes)
-            return self._update(
-                garden=None, messages=self._say("claude", f"Jardin mis à jour : {count} plante(s).")
-            )
+            text = f"Jardin mis à jour : {len(proposal.changes)} changement(s)."
+            return self._update(garden=None, messages=self._say("claude", text))
 
     def reject_garden(self) -> AssistantState:
         with self._lock:
