@@ -70,6 +70,7 @@ _BY_SPECIES = {
     "rubus-fruticosus": "rubus-fruticosus-01",
     "salix-cinerea": "salix-cinerea-01",
     "conifer-unknown": "conifer-proxy-01",
+    "cryptomeria-japonica": "conifer-proxy-01",
 }
 
 

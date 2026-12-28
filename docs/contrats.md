@@ -43,7 +43,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 ## Inventaire (`schema_version` 1.0)
 
 - `plants` : espèce du catalogue, nom, position, hauteur, diamètre de couronne, confiance dans l'espèce (0 à 1) et source (`manual`).
-- Le catalogue (`GET /api/species`) distingue `tree`, `shrub` et `groundcover`. Une zone végétalisée est représentée par un disque. Les dimensions proposées sont des valeurs de départ indicatives.
+- Le catalogue (`GET /api/species`) distingue `tree`, `shrub` et `groundcover`. Une zone végétalisée est représentée par un disque. Les dimensions proposées sont des valeurs de départ indicatives. `latin_name` s'arrête au genre quand le nom courant désigne plusieurs espèces (azalée, viorne odorante).
 - L'inventaire exige un plan enregistré et se sauvegarde séparément.
 - Quand la calibration change, l'API recalcule la position des plantes pour qu'elles restent sur le même pixel de la photo. Les hauteurs et couronnes, saisies en mètres, ne changent pas. C'est, avec celle du relief et du calage GPS, la seule conversion de pixels faite hors de l'interface.
 
@@ -107,7 +107,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - Un relevé est un constat : il ne change ni le plan, ni l'inventaire, ni `revision`.
 - `observation_id` est un UUID choisi par le téléphone. Renvoyer le même relevé après une coupure rend celui déjà enregistré.
 - **Envoi** (formulaire) : `observation` (`captured_at` avec fuseau, `note`, `position`), jusqu'à 12 `photos` et un `audio`. Il faut au moins une photo, un mémo ou une note.
-- `position` : latitude, longitude, précision annoncée et heure de la mesure. C'est celle du téléphone, pas du sujet. Elle reste dans la base locale, comme le calage GPS, et n'est pas convertie en position sur le plan.
+- `position` : latitude, longitude, précision annoncée et heure de la mesure. C'est celle du téléphone, pas du sujet. Elle reste dans la base locale, comme le calage GPS. Si le jardin est calé, le Mac la convertit en mètres sur le plan pour Claude, sans enregistrer le résultat.
 - Les photos sont redressées, réduites à 2560 px et réenregistrées sans métadonnées, dans `data/observations/`.
 - `transcript` : `pending`, `completed` ou `failed`. Whisper tourne sur le Mac. Sans le groupe `voice`, le mémo reste en attente ; un échec est retenté au démarrage suivant.
 - `identifications` : par identifiant de photo, les 3 meilleures espèces de Pl@ntNet (`name` français ou `null`, `latin_name`, `score` de 0 à 1), l'heure et `remaining_requests`, le quota restant s'il est donné. Liste vide : aucune espèce reconnue. Ce sont des propositions : elles ne changent pas l'inventaire.
@@ -125,7 +125,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 Une seule conversation avec Claude Code, dans `data/assistant/state.json`. Active seulement si `GARDEN_ASSISTANT=on`, donc dans le service du téléphone. Chaque appel renvoie l'état complet.
 
 - `status` : `idle`, `thinking`, `implementing`, `checking` ou `deploying`. Le travail continue si le téléphone se déconnecte.
-- `POST …/messages` : Claude reçoit le plan, l'inventaire et les relevés à traiter, sans position GPS. Il n'a que des outils de lecture ; la base et le relief lui sont interdits.
+- `POST …/messages` : Claude reçoit le plan, l'inventaire et les relevés à traiter. Leur position est en mètres sur le plan, avec la précision du téléphone et l'écart du calage, jamais en latitude et longitude ; sans calage, elle est dite inconnue. Il n'a que des outils de lecture ; la base et le relief lui sont interdits.
 - `garden` : plantes et ruisseaux proposés, validés comme une saisie à la main et liés à une `revision`. `watercourses` contient tous les ruisseaux du plan corrigé, ou `null` si aucun ne change ; contour, zones, échelle et relief ne sont jamais modifiés. `POST …/garden` applique le tout en une seule révision, sauf si le jardin a changé, et marque les relevés comme traités.
 - `POST …/code` : implémente le plan validé dans le dossier voisin `…-assistant`, sur une branche `assistant/…`. Le serveur commite et relance lui-même `make check` : lint, types, build et données privées dans le diff.
 - `POST …/code/deploy` : seulement si la vérification passe et que `main` n'a pas bougé. Si la nouvelle version ne démarre pas, la précédente revient et rien n'est poussé. Sinon, `main` est poussée sur GitHub ; un envoi raté est signalé sans annuler le déploiement.

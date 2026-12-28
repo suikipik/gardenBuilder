@@ -16,7 +16,7 @@ Référence produit : `docs/specification.md`. Lire la section du jalon concern�
 - Les données métier ne dépendent ni de l'interface ni de Three.js ; le viewer est en lecture seule.
 - La simulation est déterministe et enregistre la version du moteur et la révision des entrées.
 - Un scénario ne modifie jamais sa référence ; un RenderSpec soumis est immuable.
-- Un relevé du terrain ne modifie jamais le jardin de lui-même. Sa position GPS ne sort pas de la base locale (skill `releve`).
+- Un relevé du terrain ne modifie jamais le jardin de lui-même. Sa latitude et sa longitude ne sortent pas de la base locale ; Claude ne reçoit que des mètres sur le plan (skill `releve`).
 - L'assistant intégré (`backend/app/assistant.py`) lit et propose ; seul un appui de l'utilisateur modifie le jardin ou le code. Ne pas élargir ses droits sans accord.
 - Le dépôt GitHub est public : ni position, ni adresse, ni e-mail, ni photo du terrain, ni clé dans le code, les exemples ou les messages de commit. Un hook contrôle le diff avant chaque envoi ; ne jamais le contourner (`--no-verify`) sans accord.
 - L'accès distant passe par `tailscale serve`, jamais `tailscale funnel`.

@@ -55,6 +55,40 @@ CATALOG = [
         "alnus-glutinosa", "Aulne glutineux", "Alnus glutinosa", "tree", (8, 4), (20, 8), 0.05
     ),
     _species("salix-alba", "Saule blanc", "Salix alba", "tree", (9, 6), (20, 14), 0.06),
+    _species("prunus-domestica", "Prunier", "Prunus domestica", "tree", (3, 2.5), (6, 5), 0.08),
+    _species(
+        "prunus-domestica-syriaca",
+        "Mirabellier",
+        "Prunus domestica subsp. syriaca",
+        "tree",
+        (3, 2.5),
+        (5, 5),
+        0.08,
+    ),
+    _species("prunus-avium", "Cerisier", "Prunus avium", "tree", (4, 3), (12, 8), 0.06),
+    _species("prunus-persica", "Pêcher", "Prunus persica", "tree", (2.5, 2), (5, 4), 0.1),
+    _species("pyrus-communis", "Poirier", "Pyrus communis", "tree", (3, 2), (10, 6), 0.05),
+    _species("ficus-carica", "Figuier", "Ficus carica", "tree", (2, 2), (5, 5), 0.08),
+    _species("juglans-regia", "Noyer", "Juglans regia", "tree", (5, 4), (20, 15), 0.04),
+    _species("ginkgo-biloba", "Ginkgo", "Ginkgo biloba", "tree", (3, 1.5), (20, 8), 0.03),
+    _species(
+        "cryptomeria-japonica",
+        "Cèdre du Japon",
+        "Cryptomeria japonica",
+        "tree",
+        (4, 2),
+        (20, 6),
+        0.04,
+    ),
+    _species(
+        "cercidiphyllum-japonicum",
+        "Arbre à caramel",
+        "Cercidiphyllum japonicum",
+        "tree",
+        (3, 2),
+        (12, 8),
+        0.05,
+    ),
     _species("conifer-unknown", "Conifère à identifier", None, "tree", (15, 5), (25, 8), 0.04),
     _species("tree-unknown", "Arbre à identifier", None, "tree", (6, 4), (15, 8), 0.04),
     _species(
@@ -68,6 +102,26 @@ CATALOG = [
     ),
     _species("corylus-avellana", "Noisetier", "Corylus avellana", "shrub", (3, 3), (5, 5), 0.12),
     _species("salix-cinerea", "Saule cendré", "Salix cinerea", "shrub", (3, 3), (5, 5), 0.12),
+    _species("arbutus-unedo", "Arbousier", "Arbutus unedo", "shrub", (1.5, 1.2), (5, 4), 0.07),
+    _species("sambucus-nigra", "Sureau noir", "Sambucus nigra", "shrub", (3, 2.5), (6, 5), 0.15),
+    _species("syringa-vulgaris", "Lilas", "Syringa vulgaris", "shrub", (2, 1.5), (5, 4), 0.1),
+    _species(
+        "cornus-sanguinea",
+        "Cornouiller sanguin",
+        "Cornus sanguinea",
+        "shrub",
+        (2, 2),
+        (4, 3.5),
+        0.15,
+    ),
+    _species(
+        "salix-viminalis", "Saule des vanniers", "Salix viminalis", "shrub", (3, 2), (6, 4), 0.2
+    ),
+    # Ces noms courants désignent plusieurs espèces : le nom latin s'arrête au genre.
+    _species("amelanchier", "Amélanchier", "Amelanchier", "shrub", (2, 1.5), (5, 4), 0.1),
+    _species("viburnum", "Viorne odorante", "Viburnum", "shrub", (1.5, 1.2), (3, 2.5), 0.12),
+    _species("rhododendron", "Azalée", "Rhododendron", "shrub", (0.8, 0.8), (1.8, 1.8), 0.08),
+    _species("phyllostachys", "Bambou géant", "Phyllostachys", "shrub", (4, 2), (12, 6), 0.15),
     _species("shrub-unknown", "Arbuste à identifier", None, "shrub", (1.5, 1.5), (2.5, 2.5), 0.12),
     _species(
         "juncus-effusus", "Jonc diffus", "Juncus effusus", "groundcover", (0.8, 3), (1, 4), 0.1

@@ -12,12 +12,16 @@ from threading import Lock
 from uuid import UUID, uuid4
 
 from PIL import Image, ImageOps
+from pydantic import ValidationError
 
 from app.models import (
     Audio,
+    GeoPoint,
+    Georeference,
     Identification,
     Observation,
     ObservationInput,
+    ObservationPosition,
     Photo,
     SpeciesCorrection,
     SpeciesCorrectionInput,
@@ -25,6 +29,7 @@ from app.models import (
 )
 from app.photos import InvalidPhotoError, inspect_photo
 from app.store import ConflictError, NotFoundError, Store
+from app.terrain import locate
 
 MAX_PHOTOS = 12
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
@@ -272,8 +277,24 @@ class ObservationStore:
             self._save(db, current)
 
 
-def describe(observation: Observation, observations: "ObservationStore") -> str:
-    """Résumé lisible par Claude. La position GPS n'y figure jamais."""
+def _describe_position(position: ObservationPosition, georeference: Georeference | None) -> str:
+    accuracy = f"à ± {position.accuracy_m:.0f} m"
+    if georeference is None:
+        return f"GPS enregistré, {accuracy}, mais jardin non calé : place inconnue sur le plan"
+    try:
+        point = GeoPoint(latitude_deg=position.latitude_deg, longitude_deg=position.longitude_deg)
+    except ValidationError:
+        return "GPS hors de la zone couverte : place inconnue sur le plan"
+    [(x, y)] = locate(georeference, [point])
+    return f"téléphone sur le plan : x = {x:.1f} m, y = {y:.1f} m, {accuracy}"
+
+
+def describe(
+    observation: Observation,
+    observations: "ObservationStore",
+    georeference: Georeference | None,
+) -> str:
+    """Résumé lisible par Claude. Position en mètres sur le plan, jamais en latitude/longitude."""
     key, project = observation.observation_id, observation.project_id
     lines = [f"- {key} · {observation.captured_at.astimezone():%d/%m/%Y %H:%M}"]
     if observation.processed_at:
@@ -295,5 +316,5 @@ def describe(observation: Observation, observations: "ObservationStore") -> str:
             )
             lines.append(f"    Pl@ntNet : {species or 'aucune espèce reconnue'}")
     if observation.position:
-        lines.append(f"  GPS enregistré, à ± {observation.position.accuracy_m:.0f} m")
+        lines.append(f"  {_describe_position(observation.position, georeference)}")
     return "\n".join(lines)

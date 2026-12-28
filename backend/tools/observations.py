@@ -4,7 +4,8 @@
     uv run python -m tools.observations --all        tous les relevés
     uv run python -m tools.observations --done ID…   les marque comme traités
 
-La position GPS n'est jamais affichée : ce texte part dans la conversation avec Claude.
+Ce texte part dans la conversation avec Claude : la position y est en mètres sur le plan, jamais
+en latitude et longitude.
 """
 
 import argparse
@@ -39,12 +40,13 @@ def main(arguments: list[str] | None = None) -> None:
     shown = [(project, item) for project, item in found if options.all or not item.processed_at]
     if not shown:
         print("Aucun relevé à traiter.")
-    current = None
+    current = georeference = None
     for project, item in shown:
         if project.id != current:
             current = project.id
+            georeference = store.georeference(project.id)
             print(f"\n{project.name} ({project.id})")
-        print(describe(item, observations))
+        print(describe(item, observations, georeference))
 
 
 if __name__ == "__main__":

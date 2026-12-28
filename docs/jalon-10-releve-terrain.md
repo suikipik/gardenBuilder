@@ -24,7 +24,7 @@ Remote Control, la fonction officielle de Claude Code, a d'abord été essayée.
 ## Choix
 
 - **Un relevé ne modifie pas le jardin.** Une photo et une phrase ne suffisent pas à placer une plante sans relecture.
-- **Vie privée.** Photos sans métadonnées, transcription locale, GPS dans la base locale. Les photos partent chez Anthropic seulement quand on demande à Claude de les regarder.
+- **Vie privée.** Photos sans métadonnées, transcription locale, GPS dans la base locale : Claude ne reçoit que des mètres sur le plan, si le jardin est calé. Les photos partent chez Anthropic seulement quand on demande à Claude de les regarder.
 - **Claude propose, l'utilisateur appuie.** Pendant la discussion, Claude n'a aucun outil d'écriture ; ses propositions passent par les contrats de l'application.
 - **Pas de boussole.** Sur les premières photos du terrain, le cap du téléphone était faux de 75 à 105°.
 

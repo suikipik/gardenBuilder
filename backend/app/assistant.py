@@ -28,6 +28,7 @@ from app.catalog import CATALOG, SPECIES
 from app.models import Inventory, ObjectId, ParcelInput, Plant, Project, Watercourse
 from app.observations import ObservationStore, describe
 from app.store import ConflictError, Store
+from app.terrain import describe_georeference
 
 logger = logging.getLogger(__name__)
 
@@ -342,9 +343,16 @@ donne dans `reply` ta compréhension, un plan numéroté et ce qu'il verra. Il v
 `observation_ids` : les relevés que ta proposition traite, sinon vide.
 
 Positions en mètres dans le repère du plan (x vers la droite, y vers le haut ; le nord est à \
-{north}° dans le sens horaire depuis y). La position GPS des relevés n'est pas convertie : place \
-une plante d'après un repère cité (« à 3 m au nord du bouleau »). Sans repère, demande-le au lieu \
-d'inventer. Une photo floue ou ambiguë : demande une photo précise. Regarde les photos avec Read.
+{north}° dans le sens horaire depuis y). Un relevé donne la place du téléphone sur le plan, à la \
+précision indiquée : c'est celle du photographe, pas de la plante. Un repère cité (« à 3 m au \
+nord du bouleau ») passe avant elle. Sinon, décale-la si la distance et la direction sont dites, \
+ou prends-la telle quelle en disant que la place est approximative. Au-delà de ± 10 m, ou loin du \
+contour, signale-le et demande un repère. Sans place ni repère, demande-le au lieu d'inventer.
+Calage GPS du jardin : {georeference}
+Traite les relevés par lots de 10 plantes au plus : dis combien il en reste, et ne mets dans \
+`observation_ids` que ceux que le lot traite en entier. Avant d'ajouter une plante, cherche un \
+doublon possible dans le jardin et les autres relevés, à la précision près, et signale-le.
+Une photo floue ou ambiguë : demande une photo précise. Regarde les photos avec Read.
 Une ligne « Pl@ntNet » donne les espèces proposées pour une photo : compare-les à ce que tu vois \
 et au mémo, et dis si tu n'es pas d'accord. Ce n'est qu'une hypothèse.
 Une « espèce corrigée par l'utilisateur » passe avant Pl@ntNet : pars d'elle, et signale un doute \
@@ -564,6 +572,15 @@ class Assistant:
             item for item in self._observations.list(project.id) if item.processed_at is None
         ]
         parcel = project.plan.parcel if project.plan else None
+        georeference = self._store.georeference(project.id)
+        if georeference:
+            error_m = describe_georeference(georeference).fit_error_m
+            calibration = f"fait, avec un écart de {_number(error_m)} m entre les repères."
+        else:
+            calibration = (
+                "absent. Pour placer les relevés, demande de le faire une fois dans la page "
+                "« Contours et repères »."
+            )
         garden = {
             "contour": parcel.boundary if parcel else [],
             "zones": [zone.model_dump(exclude_none=True) for zone in parcel.zones]
@@ -576,10 +593,13 @@ class Assistant:
         }
         prompt = CHAT_PROMPT.format(
             north=parcel.north_angle_deg if parcel else 0,
+            georeference=calibration,
             name=project.name,
             garden=json.dumps(garden, ensure_ascii=False),
             species=", ".join(f"{s.id} ({s.name}, {s.kind})" for s in CATALOG),
-            observations="\n".join(describe(item, self._observations) for item in pending)
+            observations="\n".join(
+                describe(item, self._observations, georeference) for item in pending
+            )
             or "aucun",
             text=text,
         )
