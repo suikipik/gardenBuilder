@@ -19,6 +19,8 @@ from app.models import (
     Observation,
     ObservationInput,
     Photo,
+    SpeciesCorrection,
+    SpeciesCorrectionInput,
     Transcript,
 )
 from app.photos import InvalidPhotoError, inspect_photo
@@ -202,6 +204,26 @@ class ObservationStore:
                 self._save(db, observation)
             return observation
 
+    def correct_species(
+        self,
+        project_id: str,
+        observation_id: str,
+        photo_id: str,
+        correction: SpeciesCorrectionInput | None,
+    ) -> Observation:
+        """Enregistre l'espèce donnée par l'utilisateur ; `None` l'efface."""
+        self.photo_path(project_id, observation_id, photo_id)
+        with self._store.transaction() as db:
+            observation = self._load(db, project_id, observation_id)
+            if correction is None:
+                observation.corrections.pop(photo_id, None)
+            else:
+                observation.corrections[photo_id] = SpeciesCorrection(
+                    **correction.model_dump(), corrected_at=datetime.now(UTC)
+                )
+            self._save(db, observation)
+        return observation
+
     def audio_path(self, observation: Observation) -> Path:
         if observation.audio is None:
             raise NotFoundError("Ce relevé n'a pas de mémo vocal.")
@@ -263,6 +285,9 @@ def describe(observation: Observation, observations: "ObservationStore") -> str:
         lines.append(f"  mémo : {status.get(transcript.status) or transcript.text or '(silence)'}")
     for photo in observation.photos:
         lines.append(f"  photo : {observations.photo_path(project, key, photo.id)}")
+        if correction := observation.corrections.get(photo.id):
+            latin = f" ({correction.latin_name})" if correction.latin_name else ""
+            lines.append(f"    espèce corrigée par l'utilisateur : {correction.name}{latin}")
         if identification := observation.identifications.get(photo.id):
             species = ", ".join(
                 f"{item.name or 'sans nom français'} ({item.latin_name}) {item.score:.0%}"

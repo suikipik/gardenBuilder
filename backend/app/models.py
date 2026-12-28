@@ -515,6 +515,17 @@ class Identification(BaseModel):
     remaining_requests: int | None = None
 
 
+class SpeciesCorrectionInput(BaseModel):
+    """Espèce choisie ou écrite par l'utilisateur pour une photo."""
+
+    name: Name
+    latin_name: Name | None = None
+
+
+class SpeciesCorrection(SpeciesCorrectionInput):
+    corrected_at: datetime
+
+
 class Observation(ObservationInput):
     observation_id: str
     project_id: str
@@ -524,5 +535,7 @@ class Observation(ObservationInput):
     transcript: Transcript | None
     # Par identifiant de photo.
     identifications: dict[str, Identification] = {}
+    # Par identifiant de photo. L'emporte sur Pl@ntNet, dont la réponse reste intacte.
+    corrections: dict[str, SpeciesCorrection] = {}
     # Renseigné quand le jardin a été mis à jour d'après ce relevé.
     processed_at: datetime | None = None

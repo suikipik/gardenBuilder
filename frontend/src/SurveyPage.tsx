@@ -391,7 +391,7 @@ export function SurveyPage({ projectId }: { projectId: string }) {
                         <PhotoIdentification
                           observation={observation}
                           photo={photo}
-                          onIdentified={replace}
+                          onChange={replace}
                         />
                       </div>
                     ))}

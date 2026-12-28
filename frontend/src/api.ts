@@ -396,6 +396,8 @@ export interface Observation extends ObservationInput {
   } | null;
   /** Par identifiant de photo. */
   identifications: Record<string, Identification>;
+  /** Par identifiant de photo ; l'emporte sur Pl@ntNet. */
+  corrections: Record<string, SpeciesCorrection>;
   processed_at: string | null;
 }
 
@@ -404,6 +406,12 @@ export interface Identification {
   identified_at: string;
   species: { name: string | null; latin_name: string; score: number }[];
   remaining_requests: number | null;
+}
+
+/** Espèce choisie ou écrite par l'utilisateur. */
+export interface SpeciesCorrection {
+  name: string;
+  latin_name: string | null;
 }
 
 export const listObservations = (projectId: string, signal?: AbortSignal) =>
@@ -443,6 +451,17 @@ export const identifyPhoto = (observation: Observation, photo: Photo) =>
   request<Observation>(`${observationPath(observation)}/photos/${photo.id}/identify`, {
     method: "POST",
   });
+
+/** Sans demande à Pl@ntNet ; `null` efface la correction. */
+export const correctSpecies = (
+  observation: Observation,
+  photo: Photo,
+  correction: SpeciesCorrection | null,
+) =>
+  request<Observation>(
+    `${observationPath(observation)}/photos/${photo.id}/species`,
+    correction ? json("PUT", correction) : { method: "DELETE" },
+  );
 
 /** La clé s'enregistre mais ne se relit pas. */
 export const getPlantNet = () => request<{ configured: boolean }>("/plantnet");

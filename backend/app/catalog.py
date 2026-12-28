@@ -47,6 +47,7 @@ def _species(
 
 CATALOG = [
     _species("quercus-robur", "Chêne pédonculé", "Quercus robur", "tree", (10, 7), (25, 18), 0.02),
+    _species("castanea-sativa", "Châtaignier", "Castanea sativa", "tree", (8, 5), (25, 15), 0.04),
     _species(
         "betula-pendula", "Bouleau verruqueux", "Betula pendula", "tree", (8, 4), (20, 8), 0.05
     ),

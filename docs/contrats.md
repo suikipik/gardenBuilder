@@ -101,9 +101,12 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - Les photos sont redressées, réduites à 2560 px et réenregistrées sans métadonnées, dans `data/observations/`.
 - `transcript` : `pending`, `completed` ou `failed`. Whisper tourne sur le Mac. Sans le groupe `voice`, le mémo reste en attente ; un échec est retenté au démarrage suivant.
 - `identifications` : par identifiant de photo, les 3 meilleures espèces de Pl@ntNet (`name` français ou `null`, `latin_name`, `score` de 0 à 1), l'heure et `remaining_requests`, le quota restant s'il est donné. Liste vide : aucune espèce reconnue. Ce sont des propositions : elles ne changent pas l'inventaire.
+- `corrections` : par identifiant de photo, l'espèce donnée par l'utilisateur (`name`, `latin_name` ou `null`, `corrected_at`). Elle passe avant `identifications`, qui reste intact, et ne change pas l'inventaire.
 - `processed_at` : le jardin a été mis à jour d'après ce relevé.
 
 `POST …/observations/{observation_id}/photos/{photo_id}/identify` envoie cette image seule à Pl@ntNet, un service extérieur, sans position, note, mémo ni nom. Un appel fait au plus une demande, sans nouvel essai ; une photo déjà identifiée n'est pas renvoyée. Un échec n'est pas enregistré.
+
+`PUT …/photos/{photo_id}/species` enregistre ou remplace la correction, `DELETE` l'efface. Rien n'est envoyé à Pl@ntNet.
 
 `PUT /api/plantnet` range la clé dans `data/plantnet.key`, lisible par le seul compte du Mac. `GET` dit seulement si elle existe (`configured`). Elle ne figure dans aucune réponse ni aucun journal.
 

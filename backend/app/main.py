@@ -35,6 +35,7 @@ from app.models import (
     ScenarioInput,
     Simulation,
     SimulationInput,
+    SpeciesCorrectionInput,
 )
 from app.observations import (
     AUDIO_SUFFIXES,
@@ -58,7 +59,7 @@ from app.terrain import (
 from app.transcription import TranscriptionWorker, available_loader
 from app.worker import RenderWorker
 
-API_VERSION = "0.12.0"
+API_VERSION = "0.13.0"
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 
@@ -287,6 +288,18 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     def identify_photo(project_id: str, observation_id: str, photo_id: str) -> Observation:
         """Envoie cette seule image à Pl@ntNet, sauf si elle est déjà identifiée."""
         return observations.identify(project_id, observation_id, photo_id, plantnet.identify)
+
+    @app.put("/api/projects/{project_id}/observations/{observation_id}/photos/{photo_id}/species")
+    def put_photo_species(
+        project_id: str, observation_id: str, photo_id: str, correction: SpeciesCorrectionInput
+    ) -> Observation:
+        return observations.correct_species(project_id, observation_id, photo_id, correction)
+
+    @app.delete(
+        "/api/projects/{project_id}/observations/{observation_id}/photos/{photo_id}/species"
+    )
+    def delete_photo_species(project_id: str, observation_id: str, photo_id: str) -> Observation:
+        return observations.correct_species(project_id, observation_id, photo_id, None)
 
     @app.get("/api/plantnet")
     def get_plantnet() -> PlantNetState:

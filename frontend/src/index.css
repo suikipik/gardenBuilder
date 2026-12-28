@@ -764,6 +764,16 @@ td.replaced {
   overflow-wrap: anywhere;
 }
 
+.identified :is(form, select, input) {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.identified form {
+  display: grid;
+  gap: 0.25rem;
+}
+
 .observations {
   display: grid;
   gap: 0.75rem;
