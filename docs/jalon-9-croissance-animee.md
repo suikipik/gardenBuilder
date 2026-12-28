@@ -31,7 +31,13 @@ Les rameaux feuillés, renouvelés chaque année, glissent avec le bout de leur 
 
 Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mois » dans une scène fixe, chaque année dans la croissance animée. La pousse se fait d'avril à août. Contrat dans `docs/contrats.md`. Hors périmètre : floraison, feuilles au sol, neige et course du soleil. **Pas encore essayé** : aspect, poids du fichier et fluidité.
 
-Limite : à l'année 0, une plante détaillée n'est pas identique à sa scène fixe d'aujourd'hui, car elle a les rameaux de T+10. Ses dimensions, elles, sont les mêmes.
+### Vitesse de lecture
+
+Liste « Vitesse » à côté de « Lecture » : ×2, ×5, ×10, ×20 (par défaut, 5 s par année), ×40 et ×100 (1 s par année). Elle se change pendant la lecture et le choix est gardé dans le navigateur. Le GLB ne change pas : les scènes déjà animées en profitent.
+
+### Limite
+
+À l'année 0, une plante détaillée n'est pas identique à sa scène fixe d'aujourd'hui, car elle a les rameaux de T+10. Ses dimensions, elles, sont les mêmes.
 
 ---
 

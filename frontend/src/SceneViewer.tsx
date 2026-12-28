@@ -30,12 +30,17 @@ import { sunDirection } from "./geometry";
 import { monthLabel, seasonLabel, yearLabel } from "./labels";
 import { Help } from "./layout";
 import { createFoliage, type Foliage } from "./seasons";
+import { useStored } from "./useStored";
 
 /** Hauteur minimale de la caméra au-dessus d'un relief. */
 const EYE_M = 1.5;
 
-/** Avance maximale de la croissance animée entre deux images, en secondes. */
+/** Avance maximale de la croissance animée entre deux images, en secondes d'animation. */
 const MAX_STEP_S = 2;
+
+/** Vitesses de lecture ; ×20 est le rythme enregistré dans la scène, soit 5 s par année. */
+const SPEEDS = [2, 5, 10, 20, 40, 100];
+const DEFAULT_SPEED = 20;
 
 /** Mois affiché à l'ouverture d'une scène fixe, compté depuis le 1er janvier : mi-juin. */
 const FIRST_MONTH = 5.5;
@@ -121,6 +126,10 @@ export default function SceneViewer({ render }: { render: Render }) {
   const player = useRef<Player>(undefined);
   const [playing, setPlaying] = useState(false);
   const [share, setShare] = useState(0);
+  const [storedSpeed, setStoredSpeed] = useStored("garden-growth-speed", () => DEFAULT_SPEED);
+  const speed = SPEEDS.includes(storedSpeed) ? storedSpeed : DEFAULT_SPEED;
+  // Lue à chaque image : changer de vitesse ne recharge pas la scène.
+  const currentSpeed = useRef(speed);
   const setSeason = useRef<(month: number) => void>(undefined);
   // Faux pour une scène créée avant les saisons, ou sans plante qui change.
   const [seasonal, setSeasonal] = useState(false);
@@ -313,7 +322,8 @@ export default function SceneViewer({ render }: { render: Render }) {
         const tick = (now: number) => {
           // Un onglet masqué ne fait pas sauter des années au retour, mais une machine lente
           // garde le bon rythme, avec moins d'images.
-          seek(time + Math.min(MAX_STEP_S, last === undefined ? 0 : (now - last) / 1000));
+          const elapsed = last === undefined ? 0 : (now - last) / 1000;
+          seek(time + Math.min(MAX_STEP_S, (elapsed * currentSpeed.current) / DEFAULT_SPEED));
           last = now;
           draw();
           if (time < growth.duration) frameId = requestAnimationFrame(tick);
@@ -407,6 +417,23 @@ export default function SceneViewer({ render }: { render: Render }) {
           >
             {playing ? "Pause" : "Lecture"}
           </button>
+          <label>
+            Vitesse{" "}
+            <select
+              value={speed}
+              onChange={(event) => {
+                const value = Number(event.target.value);
+                currentSpeed.current = value;
+                setStoredSpeed(() => value);
+              }}
+            >
+              {SPEEDS.map((value) => (
+                <option key={value} value={value}>
+                  ×{value}
+                </option>
+              ))}
+            </select>
+          </label>
           <input
             type="range"
             min={0}
