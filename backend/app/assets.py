@@ -6,14 +6,35 @@ Changer une forme ou une couleur impose d'incrémenter `ASSET_CATALOG_VERSION`.
 """
 
 from math import cos, pi, sin
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from app.seasons import Blooming, Seasons
 
-ASSET_CATALOG_VERSION = "0.7.0"
+ASSET_CATALOG_VERSION = "0.8.0"
 SEGMENTS = 10
 
 Vertex = tuple[float, float, float]
+
+
+class Falling(NamedTuple):
+    """Façon de tomber d'une feuille, d'un pétale ou d'un fruit, jouée par le viewer."""
+
+    # Ce qui se détache de la plante.
+    source: Literal["leaves", "flowers", "fruits"]
+    # Côté de la case d'un élément seul.
+    size_m: float
+    # Au plus fort de la chute, par mètre carré de tapis.
+    per_m2_s: float
+    # Vitesse de descente ; sans elle, chute libre.
+    speed_m_s: float | None = None
+    # Balancement de part et d'autre de la descente.
+    sway_m: float = 0
+    sway_hz: float = 0
+    # Tours autour de la verticale, puis autour de la nervure.
+    spin_hz: float = 0
+    roll_hz: float = 0
+    # Plus grande inclinaison.
+    tilt_rad: float = 0
 
 
 class Material(NamedTuple):
@@ -32,6 +53,8 @@ class Material(NamedTuple):
     seasons: Seasons | None = None
     # Fleurs, fruits et tapis au sol ne se voient que pendant leur saison.
     blooming: Blooming | None = None
+    # Pour un tapis au sol : comment tombe ce qui le forme.
+    falling: Falling | None = None
 
 
 class Part(NamedTuple):

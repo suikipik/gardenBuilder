@@ -106,14 +106,28 @@ class Fruits(NamedTuple):
 
 
 class Litter(NamedTuple):
-    """Feuilles ou pétales éparpillés, vus de dessus."""
+    """Feuilles, pétales ou fruits tombés, vus de dessus : trois cases où ils sont éparpillés.
 
-    color: Color
+    La dernière case n'en porte qu'un, en grand : c'est lui qu'on voit tomber.
+    """
+
+    shape: Leaf | Fruits
     count: int
-    length: float
-    width: float
-    veins: int = 0
+    # Longueur d'un élément éparpillé, en part de la case.
+    size: float
+    petiole: bool = True
 
+    @property
+    def color(self) -> Color:
+        return self.shape.color
+
+
+# Cases où les éléments sont éparpillés ; la suivante est celle de l'élément seul.
+SCATTERED_TILES = 3
+# Longueur de cet élément seul, en part de sa case.
+ALONE_SIZE = 0.82
+# Côté d'une case posée au sol, en mètres.
+LITTER_TILE_M = 0.45
 
 PEDICEL: Color = (122, 132, 72)
 
@@ -190,9 +204,69 @@ FOLIAGE: dict[str, Leaf | Needles | Blossoms | Catkins | Fruits | Litter] = {
     "walnut_fruits.png": Fruits((126, 134, 62), 2, 0.16, 1.1),
     "oak_fruits.png": Fruits((162, 118, 60), 2, 0.11, 1.5, cup=(116, 100, 74)),
     "fig_fruits.png": Fruits((104, 62, 88), 2, 0.15, neck=True),
-    # Communes à toutes les espèces : la scène leur donne leur teinte.
-    "fallen_leaves.png": Litter((122, 88, 56), 26, 0.2, 0.3, veins=4),
-    "fallen_petals.png": Litter((252, 250, 250), 45, 0.06, 0.38),
+    # Commune à toutes les espèces : la scène lui donne sa teinte.
+    "fallen_petals.png": Litter(Leaf((252, 250, 250), 0, 0.38, 0.5, veins=0), 45, 0.06, False),
+}
+
+# Longueur d'une feuille tombée, ou d'une foliole si la feuille est composée, en mètres.
+FALLEN_LEAF_M: dict[str, float] = {
+    "birch_leaves": 0.05,
+    "oak_leaves": 0.1,
+    "chestnut_leaves": 0.18,
+    "walnut_leaves": 0.1,
+    "cherry_leaves": 0.1,
+    "plum_leaves": 0.065,
+    "mirabelle_leaves": 0.05,
+    "peach_leaves": 0.12,
+    "pear_leaves": 0.065,
+    "fig_leaves": 0.19,
+    "ginkgo_leaves": 0.07,
+    "katsura_leaves": 0.065,
+    "hazel_leaves": 0.09,
+    "elder_leaves": 0.075,
+    "lilac_leaves": 0.09,
+    "dogwood_leaves": 0.07,
+    "osier_leaves": 0.13,
+    "grey_willow_leaves": 0.065,
+    "amelanchier_leaves": 0.05,
+    "viburnum_leaves": 0.07,
+    "bramble_leaves": 0.1,
+}
+# Fruits qui restent un moment au sol, et leur longueur en mètres. La châtaigne est sortie de sa
+# bogue, la noix de son brou.
+FALLEN_FRUITS: dict[str, tuple[Fruits, float]] = {
+    "chestnut_fruits": (Fruits((112, 58, 34), 0, 0, 0.85), 0.032),
+    "walnut_fruits": (Fruits((178, 138, 92), 0, 0, 1.15), 0.042),
+    "oak_fruits": (Fruits((150, 104, 52), 0, 0, 1.5, cup=(116, 100, 74)), 0.032),
+    "hazel_fruits": (Fruits((170, 114, 62), 0, 0, 1.1), 0.02),
+    "plum_fruits": (Fruits((92, 62, 116), 0, 0, 1.25), 0.038),
+    "mirabelle_fruits": (Fruits((236, 186, 62), 0, 0, blush=(222, 140, 62)), 0.025),
+}
+# Leur brun d'hiver ; la scène donne d'abord à chaque espèce sa couleur d'automne.
+FALLEN_BROWN: Color = (122, 88, 56)
+# Feuilles dont le rameau est dessiné par `tools/draw_foliage.py`.
+_OTHER_LEAVES = {
+    "birch_leaves": Leaf(FALLEN_BROWN, 0, 0.38, 0.32, teeth=14),
+    "grey_willow_leaves": Leaf(FALLEN_BROWN, 0, 0.23, 0.6),
+}
+
+
+def _fallen_leaves(image: str, length_m: float) -> Litter:
+    leaf = _OTHER_LEAVES.get(image) or FOLIAGE[f"{image}.png"]
+    size = length_m / LITTER_TILE_M
+    # Autant de sol couvert pour toutes les espèces, donc plus de petites feuilles que de grandes.
+    width = 0.35 if leaf.fingers else leaf.width
+    count = min(90, max(7, round(0.31 / (width * size**2))))
+    return Litter(leaf._replace(color=FALLEN_BROWN, leaflets=0), count, size)
+
+
+FOLIAGE |= {
+    f"fallen_{image}.png": _fallen_leaves(image, length_m)
+    for image, length_m in FALLEN_LEAF_M.items()
+}
+FOLIAGE |= {
+    f"fallen_{image}.png": Litter(fruits, 5, length_m / LITTER_TILE_M)
+    for image, (fruits, length_m) in FALLEN_FRUITS.items()
 }
 
 
@@ -457,17 +531,42 @@ def _cluster(draw: ImageDraw.ImageDraw, fruits: Fruits, rng: Random) -> None:
         _fruit(draw, fruits, place, rng)
 
 
+def _fallen(
+    draw: ImageDraw.ImageDraw,
+    litter: Litter,
+    center: Point,
+    angle: float,
+    size: float,
+    rng: Random,
+) -> None:
+    """Un élément tombé. `size` : sa longueur, en part de la case."""
+    shape = litter.shape
+    if isinstance(shape, Fruits):
+        _fruit(draw, shape._replace(radius=size / 2 / max(1, shape.stretch)), center, rng)
+        return
+    base = _toward(center, angle, -SIZE * size / 2)
+    if litter.petiole:
+        _draw_leaf(draw, shape._replace(length=size), base, angle, rng)
+        return
+    length = SIZE * size * rng.uniform(0.75, 1)
+    color = _shade(shape.color, rng.uniform(0.75, 1.15))
+    _blade(draw, shape, base, angle, length, color, rng.uniform(0.7, 1))
+
+
 def _scatter(draw: ImageDraw.ImageDraw, litter: Litter, rng: Random) -> None:
-    leaf = Leaf(litter.color, litter.length, litter.width, 0.5, veins=litter.veins)
+    shape = litter.shape
+    wide = isinstance(shape, Leaf) and (shape.fingers > 0 or shape.width > 0.4)
     # Rien ne touche le bord de la case.
-    margin = 0.03 + 0.55 * litter.length
+    margin = 0.03 + (0.7 if wide else 0.55) * litter.size
     for _ in range(litter.count):
-        center = [SIZE * rng.uniform(margin, 1 - margin) for _ in range(2)]
-        angle = rng.uniform(0, 2 * pi)
-        length = SIZE * litter.length * rng.uniform(0.75, 1)
-        base = _toward((center[0], center[1]), angle, -length / 2)
-        color = _shade(litter.color, rng.uniform(0.75, 1.15))
-        _blade(draw, leaf, base, angle, length, color, rng.uniform(0.7, 1))
+        center = SIZE * rng.uniform(margin, 1 - margin), SIZE * rng.uniform(margin, 1 - margin)
+        _fallen(draw, litter, center, rng.uniform(0, 2 * pi), litter.size, rng)
+
+
+def _alone(draw: ImageDraw.ImageDraw, litter: Litter, rng: Random) -> None:
+    """Le même élément, seul au milieu de sa case, la pointe en bas."""
+    size = ALONE_SIZE * (0.8 if isinstance(litter.shape, Leaf) and litter.shape.fingers else 1)
+    _fallen(draw, litter, (SIZE / 2, SIZE / 2), pi / 2, size, rng)
 
 
 def _bleed(image: Image.Image, color: Color) -> Image.Image:
@@ -501,7 +600,7 @@ def foliage_png(name: str) -> bytes:
         elif isinstance(foliage, Fruits):
             _cluster(draw, foliage, rng)
         elif isinstance(foliage, Litter):
-            _scatter(draw, foliage, rng)
+            (_scatter if index < SCATTERED_TILES else _alone)(draw, foliage, rng)
         else:
             _branchlet(draw, foliage, rng)
         small = tile.resize((TILE, TILE), Image.Resampling.LANCZOS)

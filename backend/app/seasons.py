@@ -25,7 +25,7 @@ class Seasons(NamedTuple):
 SEASONS: dict[str, Seasons] = {
     "birch_leaves": Seasons((3.0, 4.0), (9.0, 10.2), (9.7, 11.1), "#e0b030"),
     # Marcescent : une partie des feuilles sèches passe l'hiver.
-    "oak_leaves": Seasons((3.4, 4.6), (9.3, 10.8), (10.2, 11.6), "#8a5a2c", 0.25),
+    "oak_leaves": Seasons((3.4, 4.6), (9.3, 10.8), (10.3, 11.9), "#8a5a2c", 0.25),
     "chestnut_leaves": Seasons((3.5, 4.6), (9.0, 10.3), (9.8, 11.2), "#b8862c"),
     "walnut_leaves": Seasons((3.9, 5.0), (8.8, 9.9), (9.3, 10.6), "#b59a35"),
     "cherry_leaves": Seasons((3.0, 4.0), (9.0, 10.2), (9.7, 11.0), "#c9602a"),
@@ -34,7 +34,8 @@ SEASONS: dict[str, Seasons] = {
     "peach_leaves": Seasons((2.9, 4.0), (9.1, 10.3), (9.8, 11.1), "#cc8c34"),
     "pear_leaves": Seasons((3.0, 4.0), (9.3, 10.5), (10.0, 11.3), "#b5562e"),
     "fig_leaves": Seasons((3.6, 4.8), (9.3, 10.4), (10.0, 11.1), "#c9b040"),
-    "ginkgo_leaves": Seasons((3.4, 4.5), (9.4, 10.3), (10.3, 11.2), "#e3b62c"),
+    # Presque toutes ses feuilles tombent en quelques jours.
+    "ginkgo_leaves": Seasons((3.4, 4.5), (9.4, 10.3), (10.4, 10.7), "#e3b62c"),
     "katsura_leaves": Seasons((3.0, 4.1), (8.8, 9.9), (9.5, 10.7), "#dd9a48"),
     "hazel_leaves": Seasons((2.7, 3.9), (9.2, 10.4), (10.0, 11.3), "#c4a53a"),
     "elder_leaves": Seasons((2.2, 3.5), (9.1, 10.2), (9.7, 11.0), "#b3a850"),
@@ -64,7 +65,7 @@ class Blooming(NamedTuple):
 
     open: Months
     fade: Months
-    # Chatons compris dans les fleurs ; `litter` : pétales ou feuilles au sol.
+    # Chatons compris dans les fleurs ; `litter` : pétales, feuilles ou fruits au sol.
     kind: Literal["flowers", "fruits", "litter"] = "flowers"
     ripening: Ripening | None = None
 
@@ -124,6 +125,12 @@ def fallen_petals(flowers: Blooming) -> Blooming:
     """Pétales au sol : chacun s'efface deux semaines après sa chute."""
     start, end = flowers.fade
     return Blooming(flowers.fade, (start + 0.5, end + 0.5), "litter")
+
+
+def fallen_fruits(fruits: Blooming) -> Blooming:
+    """Fruits au sol : ils disparaissent entre deux semaines et un mois et demi après."""
+    end = fruits.fade[1]
+    return Blooming(fruits.fade, (end + 0.5, end + 1.5), "litter")
 
 
 def fallen_leaves(seasons: Seasons) -> Blooming:

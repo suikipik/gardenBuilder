@@ -56,7 +56,7 @@ Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mo
 
 - **Chatons et fruits** : des bouquets de plus, sur le même principe que les fleurs et avec la même taille minimale par espèce (`backend/app/flowers.py`). Un fruit apparaît petit, grossit, prend sa couleur, puis disparaît.
 - **Pétales au sol** : sous les fruitiers et l'amélanchier, à la couleur des fleurs. Chacun s'efface deux semaines après sa chute.
-- **Feuilles au sol** : sous les plantes détaillées qui perdent leurs feuilles, à leur couleur d'automne. Le tapis s'épaissit pendant la chute, brunit en hiver et disparaît en mars et avril. La forme des feuilles tombées est la même pour toutes les espèces.
+- **Feuilles au sol** : sous les plantes détaillées qui perdent leurs feuilles, à leur couleur d'automne. Le tapis s'épaissit pendant la chute, brunit en hiver et disparaît en mars et avril.
 - Ce qui est hors saison n'est pas dessiné.
 
 | Espèce | Chatons (dates indicatives) | Fruits (dates indicatives) |
@@ -72,7 +72,17 @@ Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mo
 | Noyer, chêne, cornouiller sanguin | | Septembre et octobre |
 | Arbousier | | Octobre à décembre |
 
-Hors périmètre : chute dans l'air, vent, fruits au sol. Le saule blanc et l'aulne, qui ont une forme simple, n'ont ni chatons ni feuilles au sol. **Pas encore essayé** : là non plus, le code n'a pas pu être exécuté. Restent à vérifier la création d'une scène fixe et animée, l'aspect, le poids du fichier et la fluidité sur téléphone.
+Le saule blanc et l'aulne, qui ont une forme simple, n'ont ni chatons ni feuilles au sol. **Pas encore essayé** : là non plus, le code n'a pas pu être exécuté. Restent à vérifier la création d'une scène fixe et animée, l'aspect, le poids du fichier et la fluidité sur téléphone.
+
+### Chutes propres à chaque espèce (générateur 0.10.0)
+
+- **Dans l'air** : feuilles et pétales partent du feuillage ou des fleurs de la plante, descendent en tournant et se posent sur le tapis. Il en tombe peu au début, beaucoup au milieu de la période, puis presque plus. Le tapis et le feuillage suivent la même courbe.
+- **Styles** (`backend/app/litter.py`) : le bouleau tourbillonne, le châtaignier et le figuier planent en se balançant, les feuilles de saule vrillent, les folioles du noyer tombent séparées, le ginkgo se vide en une dizaine de jours, le chêne tombe lentement jusqu'à fin décembre et garde un quart de ses feuilles sèches. Les autres espèces ont un style selon la taille de leur feuille.
+- **Au sol** : chaque espèce a sa vraie forme de feuille. Châtaignes, noix, glands, noisettes et quelques prunes et mirabelles tombent en chute libre, restent deux semaines, puis s'effacent en un mois.
+- **Temps réel** : les chutes ne suivent pas la vitesse de lecture. Pour en profiter, choisir ×1 ou moins, se promener, ou rester sur un mois de chute avec le curseur.
+- **Téléphone** : 220 éléments en l'air au plus, surtout autour des plantes proches, 30 images par seconde, et rien hors saison. Un bouton coupe les chutes ; elles sont coupées d'office si l'appareil demande moins d'animations. De loin, les éléments sont agrandis pour rester visibles.
+
+Hors périmètre : vent dans les branches, feuilles emportées au loin. Un fruit au sol est une image à plat. **Pas encore essayé** : aucune scène n'a pu être créée lors de l'écriture. Restent à vérifier la création d'une scène fixe et animée, l'aspect des chutes et des tapis, le poids du fichier (une image de plus par espèce) et la fluidité sur téléphone.
 
 ### Vitesse de lecture
 

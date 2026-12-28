@@ -6,6 +6,7 @@ import {
   CustomBlending,
   DirectionalLight,
   HemisphereLight,
+  InstancedMesh,
   LoopOnce,
   type Material,
   Mesh,
@@ -26,6 +27,7 @@ import {
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { type Render, sceneUrl } from "./api";
+import { createFalls, type Falls } from "./falling";
 import { sunDirection } from "./geometry";
 import { phaseLabel, seasonLabel, yearLabel } from "./labels";
 import { Help } from "./layout";
@@ -60,6 +62,9 @@ const WALK_NEAR_M = 0.1;
 
 /** Pendant la promenade, délai minimal entre deux calculs des ombres. */
 const WALK_SHADOW_MS = 1000;
+
+/** Délai minimal entre deux images des chutes : 30 par seconde suffisent et ménagent la batterie. */
+const FALL_STEP_S = 0.03;
 
 /** Mois affiché à l'ouverture d'une scène fixe, compté depuis le 1er janvier : mi-juin. */
 const FIRST_MONTH = 5.5;
@@ -160,6 +165,14 @@ export default function SceneViewer({ render }: { render: Render }) {
   const [seasonal, setSeasonal] = useState(false);
   const [month, setMonth] = useState(FIRST_MONTH);
   const [blooming, setBlooming] = useState(false);
+  // Faux pour une scène créée avant les chutes, ou sans plante qui perde quelque chose.
+  const [canFall, setCanFall] = useState(false);
+  const [falling, setFalling] = useStored(
+    "garden-falls",
+    () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const currentFalling = useRef(falling);
+  const enableFalls = useRef<(on: boolean) => void>(undefined);
   const stage = useRef<HTMLDivElement>(null);
   const stroll = useRef<Stroll>(undefined);
   const [walking, setWalking] = useState(false);
@@ -206,6 +219,31 @@ export default function SceneViewer({ render }: { render: Render }) {
       setBlooming(shown.some(({ blooming: { kind = "flowers" } }) => kind === "flowers"));
       if (walker) staleShadows = true;
       else renderer.shadowMap.needsUpdate = true;
+      falls?.setMonth(value, year);
+      wakeFalls();
+    }
+
+    let falls: Falls | undefined;
+    let fallFrame = 0;
+    let fellAt: number | undefined;
+    // Pendant la lecture, l'image est déjà refaite sans cesse.
+    let reading = false;
+    /** Les chutes suivent le temps réel, pas la vitesse de lecture ; rien ne tourne hors saison. */
+    function animateFalls(now: number) {
+      fallFrame = 0;
+      if (!falls) return;
+      const elapsed = fellAt === undefined ? FALL_STEP_S : (now - fellAt) / 1000;
+      if (elapsed >= FALL_STEP_S) {
+        falls.step(Math.min(0.1, elapsed), camera);
+        fellAt = now;
+        if (walker) stale = true;
+        else if (!reading) renderer.render(scene, camera);
+      }
+      if (falls.active()) fallFrame = requestAnimationFrame(animateFalls);
+      else fellAt = undefined;
+    }
+    function wakeFalls() {
+      if (!fallFrame && falls?.active()) fallFrame = requestAnimationFrame(animateFalls);
     }
 
     const ground: Object3D[] = [];
@@ -307,6 +345,20 @@ export default function SceneViewer({ render }: { render: Render }) {
           }
         }
       });
+      falls = createFalls(garden, (copy, original) =>
+        prepareMaterial(copy, anisotropy, foliages.get(original)),
+      );
+      if (falls) {
+        // Hors du jardin : le cadrage n'en tient pas compte.
+        scene.add(falls.group);
+        falls.enable(currentFalling.current);
+        setCanFall(true);
+      }
+      enableFalls.current = (on) => {
+        falls?.enable(on);
+        wakeFalls();
+        draw();
+      };
       setSeasonal(foliages.size > 0);
       setMonth(FIRST_MONTH);
       showMonth(FIRST_MONTH);
@@ -421,6 +473,7 @@ export default function SceneViewer({ render }: { render: Render }) {
         const pause = () => {
           cancelAnimationFrame(frameId);
           last = undefined;
+          reading = false;
           setPlaying(false);
         };
         const tick = (now: number) => {
@@ -437,6 +490,7 @@ export default function SceneViewer({ render }: { render: Render }) {
           play: () => {
             cancelAnimationFrame(frameId);
             if (time >= growth.duration) seek(0);
+            reading = true;
             setPlaying(true);
             frameId = requestAnimationFrame(tick);
           },
@@ -463,6 +517,9 @@ export default function SceneViewer({ render }: { render: Render }) {
       abort.abort();
       cancelAnimationFrame(frameId);
       cancelAnimationFrame(walkFrame);
+      cancelAnimationFrame(fallFrame);
+      enableFalls.current = undefined;
+      setCanFall(false);
       walker?.stop();
       stroll.current = undefined;
       setWalking(false);
@@ -475,6 +532,7 @@ export default function SceneViewer({ render }: { render: Render }) {
       scene.traverse((object) => {
         if (object instanceof DirectionalLight) object.dispose();
         if (!(object instanceof Mesh)) return;
+        if (object instanceof InstancedMesh) object.dispose();
         object.geometry.dispose();
         for (const material of [object.material].flat() as Material[]) disposeMaterial(material);
       });
@@ -489,6 +547,19 @@ export default function SceneViewer({ render }: { render: Render }) {
     stroll.current?.stop();
     setWalking(false);
   }
+
+  const fallsButton = canFall && (
+    <button
+      type="button"
+      onClick={() => {
+        currentFalling.current = !falling;
+        setFalling(() => !falling);
+        enableFalls.current?.(!falling);
+      }}
+    >
+      {falling ? "Couper les chutes" : "Montrer les chutes"}
+    </button>
+  );
 
   // Sous la scène, ou par-dessus pendant la promenade.
   const settings = (
@@ -530,6 +601,7 @@ export default function SceneViewer({ render }: { render: Render }) {
             onChange={(event) => player.current?.seek(Number(event.target.value) / years)}
           />
           <span className="moment">{moment}</span>
+          {fallsButton}
           <small>Croissance indicative, pas une prédiction.</small>
         </div>
       )}
@@ -551,6 +623,7 @@ export default function SceneViewer({ render }: { render: Render }) {
             }}
           />
           <span className="moment">{phaseLabel(month, blooming)}</span>
+          {fallsButton}
           <small>Dates et couleurs indicatives. Le soleil ne change pas.</small>
         </div>
       )}

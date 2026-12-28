@@ -22,10 +22,10 @@ from app.assets import ASSETS, Material, Vertex, revolve
 from app.foliage import FOLIAGE, foliage_png
 from app.ground import Ground, Surface
 from app.growth import Mesh, Youth
-from app.litter import Carpet, Site, leaf_carpet, petal_carpet
+from app.litter import Carpet, Site, fruit_carpet, leaf_carpet, petal_carpet
 from app.models import Parcel, PlantGrowth, RenderPlant, RenderSpec
 from app.plants import DETAILED, GROWING, TREES, budgets, flowering_of, flowers_from_year
-from app.seasons import EVERGREEN_GROWTH, GROWTH_CURVE, Months, Seasons, growing_months
+from app.seasons import EVERGREEN_GROWTH, GROWTH_CURVE, Months, growing_months
 from app.sprouting import (
     form_weights,
     form_years,
@@ -35,7 +35,7 @@ from app.sprouting import (
     yearly_progress,
 )
 
-GENERATOR_VERSION = "0.9.0"
+GENERATOR_VERSION = "0.10.0"
 
 GROUND_COLOR = "#a9bd8c"
 # Abords de la parcelle, visibles seulement s'il y a un relief.
@@ -391,6 +391,8 @@ class _Glb:
                     "luminance": _luminance(material.color_image),
                 }
             result["extras"] = {"blooming": described}
+        if material.falling:
+            result["extras"]["falling"] = material.falling._asdict()
         return result
 
     def to_bytes(self) -> bytes:
@@ -524,14 +526,15 @@ def _add_plant(
         # Un tronc reste vertical ; un arbuste ou un couvert épouse la pente.
         return points if ground is None or key in TREES else ground.drape(points, x, y)
 
-    def seasons(parts: list[Mesh]) -> Seasons | None:
-        return next(filter(None, (part.material.seasons for part in parts)), None)
+    def deciduous(parts: list[Mesh]) -> Material | None:
+        return next((part.material for part in parts if part.material.seasons), None)
 
     def growing(parts: list[Mesh]) -> Months:
-        return growing_months(seasons(parts))
+        leaves = deciduous(parts)
+        return growing_months(leaves.seasons if leaves else None)
 
     def add_litter(parts: list[Mesh]) -> None:
-        """Pétales et feuilles tombés, dans des nœuds à part : le sol ne suit pas la croissance."""
+        """Ce qui est tombé, dans des nœuds à part : le sol ne suit pas la croissance."""
 
         def heights(points: np.ndarray) -> np.ndarray:
             return ground.heights(points) - foot if ground else np.zeros(len(points))
@@ -545,11 +548,12 @@ def _add_plant(
                 about = {"litter_of": plant.plant_id, **more}
                 glb.add_node(kind, mesh, translation=[x, foot, -y], extras=about)
 
-        lay("fallen-leaves", leaf_carpet(seasons(parts), plant.plant_id, crowns, budget, site))
-        petals = petal_carpet(flowering_of(key), height, plant.plant_id, crowns, budget, site)
-        # Une plante trop jeune pour fleurir ne perd pas de pétales.
+        lay("fallen-leaves", leaf_carpet(deciduous(parts), plant.plant_id, crowns, budget, site))
+        # Une plante trop jeune pour fleurir ne perd ni pétales ni fruits.
         young = {name: extras[name] for name in ("flowers_from_year",) if name in extras}
-        lay("fallen-petals", petals, **young)
+        about = flowering_of(key), height, plant.plant_id, crowns, budget, site
+        lay("fallen-petals", petal_carpet(*about), **young)
+        lay("fallen-fruits", fruit_carpet(*about), **young)
 
     def add(mesh: int, months: Months) -> None:
         glb.add_node(name, mesh, **placement)

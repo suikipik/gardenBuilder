@@ -11,7 +11,7 @@ interface Calendar {
 }
 
 /** Apparition puis chute. Au-delà de 12, les mois sont ceux de l'année suivante. */
-interface Blooming {
+export interface Blooming {
   /** Fleurs et chatons, fruits, ou pétales et feuilles au sol. Absent des anciennes scènes : fleurs. */
   kind?: "flowers" | "fruits" | "litter";
   open_months: [number, number];
@@ -53,8 +53,11 @@ export interface Flowers {
 /** Durée pendant laquelle les jeunes feuilles foncent, en mois. */
 const DARKENING_MONTHS = 1.5;
 
-const progress = (month: number, [start, end]: [number, number]) =>
+export const progress = (month: number, [start, end]: [number, number]) =>
   Math.min(1, Math.max(0, (month - start) / (end - start)));
+
+/** Départ et fin en douceur : peu de chutes au début et à la fin, beaucoup au milieu. */
+const eased = (share: number) => share * share * (3 - 2 * share);
 
 /**
  * État du feuillage : parts de feuilles nouvelles et tombées, avancement de la couleur d'automne,
@@ -66,7 +69,7 @@ export function foliageState(calendar: Calendar, month: number) {
     return {
       fresh: 0,
       turned: progress(month, turn),
-      fallen: progress(month, fall) * (1 - kept),
+      fallen: eased(progress(month, fall)) * (1 - kept),
       tender: 0,
     };
   }
@@ -90,8 +93,8 @@ export function bloomState(blooming: Blooming, month: number) {
   const since = month < open[0] ? month + 12 : month;
   const swollen = ripening?.swell_months ? progress(since, ripening.swell_months) : 1;
   return {
-    opened: progress(since, open),
-    faded: progress(since, fade),
+    opened: eased(progress(since, open)),
+    faded: eased(progress(since, fade)),
     size: YOUNG_FRUIT_SIZE + (1 - YOUNG_FRUIT_SIZE) * swollen,
     turned: ripening ? progress(since, ripening.turn_months) : 1,
   };
