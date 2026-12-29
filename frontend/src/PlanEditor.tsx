@@ -12,12 +12,20 @@ import {
 } from "./geometry";
 import { Drawing, type Shape } from "./Drawing";
 import { EditPanel, StepHead } from "./layout";
-import { formatNumber, letter, ZONE_LABELS, ZONE_TYPES } from "./labels";
+import {
+  formatNumber,
+  letter,
+  ZONE_LABELS,
+  ZONE_TYPES,
+  zoneClass,
+  zoneLabel,
+} from "./labels";
 import { type Handle, PhotoCanvas } from "./PhotoCanvas";
 import { PlanView } from "./PlanView";
 import { SaveBar } from "./SaveBar";
 import { type Marks, TerrainPanel } from "./TerrainPanel";
 import { exceedsTerrain, parseGps } from "./terrain";
+import { type Thicket, ThicketFields, thicketFields, thicketHeightIssue } from "./ThicketFields";
 import { useSave } from "./useSave";
 
 /** Brouillon en pixels de la photo ; converti en mètres pour l'aperçu et l'enregistrement. */
@@ -27,7 +35,7 @@ interface Draft {
   distance: string;
   north: string;
   /** `drop` : hauteur entre le sol et l'eau, vide pour la valeur courante. */
-  zones: { id: string; type: ZoneType; drop: string; points: Point[] }[];
+  zones: ({ id: string; type: ZoneType; drop: string; points: Point[] } & Thicket)[];
   streams: { id: string; width: string; drop: string; points: Point[] }[];
 }
 
@@ -42,10 +50,12 @@ function toDraft(plan: Project["plan"]): Draft {
     scale: [calibration.point_a_px, calibration.point_b_px],
     distance: String(calibration.distance_m),
     north: String(parcel.north_angle_deg),
-    zones: parcel.zones.map(({ id, type, polygon, water_drop_m }) => ({
+    zones: parcel.zones.map(({ id, type, polygon, water_drop_m, species_id, height_m }) => ({
       id,
       type,
       drop: String(water_drop_m ?? ""),
+      species: species_id ?? "",
+      height: String(height_m ?? ""),
       points: pixels(polygon),
     })),
     streams: parcel.watercourses.map(({ id, path, width_m, water_drop_m }) => ({
@@ -56,6 +66,17 @@ function toDraft(plan: Project["plan"]): Draft {
     })),
   };
 }
+
+type DraftZone = Draft["zones"][number];
+
+/** L'espèce choisie est gardée si le type change, mais ne compte que pour des broussailles. */
+const thicketOf = ({ type, species, height }: DraftZone): Thicket =>
+  type === "scrub" ? { species, height } : { species: "", height: "" };
+
+const kindOf = (zone: DraftZone) => ({
+  type: zone.type,
+  species_id: thicketFields(thicketOf(zone)).species_id,
+});
 
 const dropMeters = (drop: string) => (drop.trim() === "" ? null : Number(drop));
 
@@ -84,6 +105,8 @@ function toPlan(draft: Draft, savedOrigin?: Point): PlanInput | string {
   if (drops.some(({ drop }) => !(Number(drop) >= 0 && Number(drop) <= 10))) {
     return "Indiquez une hauteur entre 0 et 10 m entre le sol et l'eau.";
   }
+  const heightIssue = draft.zones.map((zone) => thicketHeightIssue(thicketOf(zone))).find(Boolean);
+  if (heightIssue) return heightIssue;
   const calibration: Calibration = {
     point_a_px: a,
     point_b_px: b,
@@ -100,11 +123,12 @@ function toPlan(draft: Draft, savedOrigin?: Point): PlanInput | string {
       units: "m",
       north_angle_deg: north,
       boundary: meters(draft.boundary),
-      zones: draft.zones.map(({ id, type, drop, points }) => ({
-        id,
-        type,
-        polygon: meters(points),
-        water_drop_m: type === "pond" ? dropMeters(drop) : null,
+      zones: draft.zones.map((zone) => ({
+        id: zone.id,
+        type: zone.type,
+        polygon: meters(zone.points),
+        water_drop_m: zone.type === "pond" ? dropMeters(zone.drop) : null,
+        ...thicketFields(thicketOf(zone)),
       })),
       watercourses: draft.streams.map(({ id, width, drop, points }) => ({
         id,
@@ -222,9 +246,17 @@ export function PlanEditor({ project, onSaved }: Props) {
     });
   }
 
+  function editZone(change: Partial<DraftZone>) {
+    edit((current) => ({
+      ...current,
+      zones: current.zones.map((zone) => (zone.id === tool ? { ...zone, ...change } : zone)),
+    }));
+  }
+
   function addZone(type: ZoneType) {
     const id = `zone-${crypto.randomUUID()}`;
-    edit((current) => ({ ...current, zones: [...current.zones, { id, type, drop: "", points: [] }] }));
+    const zone: DraftZone = { id, type, drop: "", species: "", height: "", points: [] };
+    edit((current) => ({ ...current, zones: [...current.zones, zone] }));
     setTool(id);
   }
 
@@ -250,10 +282,10 @@ export function PlanEditor({ project, onSaved }: Props) {
   const activeZone = draft.zones.find((zone) => zone.id === tool);
   const activeStream = draft.streams.find((stream) => stream.id === tool);
   const objects = [
-    ...draft.zones.map(({ id, type, points }) => ({
-      id,
-      name: ZONE_LABELS[type],
-      anchor: points.length > 2 ? centroid(points) : points[0],
+    ...draft.zones.map((zone) => ({
+      id: zone.id,
+      name: zoneLabel(kindOf(zone)),
+      anchor: zone.points.length > 2 ? centroid(zone.points) : zone.points[0],
     })),
     ...draft.streams.map(({ id, points }) => ({
       id,
@@ -263,10 +295,10 @@ export function PlanEditor({ project, onSaved }: Props) {
   ].map((object, index) => ({ ...object, letter: letter(index) }));
   const shapes: Shape[] = [
     { id: "boundary", className: "boundary", points: draft.boundary, closed: true },
-    ...draft.zones.map(({ id, type, points }) => ({
-      id,
-      className: `zone ${type}`,
-      points,
+    ...draft.zones.map((zone) => ({
+      id: zone.id,
+      className: `zone ${zoneClass(kindOf(zone))}`,
+      points: zone.points,
       closed: true,
     })),
     ...draft.streams.map(({ id, width, points }) => ({
@@ -373,15 +405,7 @@ export function PlanEditor({ project, onSaved }: Props) {
               Type de la zone
               <select
                 value={activeZone.type}
-                onChange={(event) => {
-                  const type = event.target.value as ZoneType;
-                  edit((current) => ({
-                    ...current,
-                    zones: current.zones.map((zone) =>
-                      zone.id === tool ? { ...zone, type } : zone,
-                    ),
-                  }));
-                }}
+                onChange={(event) => editZone({ type: event.target.value as ZoneType })}
               >
                 {ZONE_TYPES.map((type) => (
                   <option key={type} value={type}>
@@ -390,6 +414,9 @@ export function PlanEditor({ project, onSaved }: Props) {
                 ))}
               </select>
             </label>
+          )}
+          {activeZone?.type === "scrub" && (
+            <ThicketFields thicket={activeZone} empty="Non précisée" optional onChange={editZone} />
           )}
           {activeStream && (
             <label>

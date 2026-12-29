@@ -40,6 +40,7 @@ Les feuillages caducs changent de couleur, tombent et repoussent : curseur « Mo
 | Espèce | Floraison indicative |
 |---|---|
 | Viorne odorante (*Viburnum farreri*) | Novembre à mars, blanc rosé |
+| Ajonc (ajouté ensuite) | Mi-février à mi-juin, jaune |
 | Pêcher | Mars, rose |
 | Prunier, mirabellier | Fin mars à mi-avril, blanc |
 | Poirier, cerisier, amélanchier | Avril, blanc |

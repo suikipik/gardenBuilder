@@ -93,6 +93,7 @@ FLOWERING: dict[str, Flowering] = {
     "syringa-vulgaris": _flowering(1.5, _bouquet("lilac_flowers", 0.3, 0.75, 0.9)),
     "rhododendron": _flowering(0.4, _bouquet("azalea_flowers", 0.6, 0.8, 0.5)),
     "cytisus-scoparius": _flowering(0.8, _bouquet("broom_flowers", 0.6, 0.6, 0.6)),
+    "ulex-europaeus": _flowering(0.6, _bouquet("gorse_flowers", 0.6, 0.6, 0.6)),
     "sambucus-nigra": _flowering(
         1.5,
         _bouquet("elder_flowers", 0.3, 0.5, 0.5),

@@ -114,6 +114,9 @@ CATALOG = [
         (2.5, 2),
         0.2,
     ),
+    _species(
+        "ulex-europaeus", "Ajonc d'Europe", "Ulex europaeus", "shrub", (1.5, 1.5), (2, 2), 0.15
+    ),
     _species("corylus-avellana", "Noisetier", "Corylus avellana", "shrub", (3, 3), (5, 5), 0.12),
     _species("salix-cinerea", "Saule cendré", "Salix cinerea", "shrub", (3, 3), (5, 5), 0.12),
     _species("arbutus-unedo", "Arbousier", "Arbutus unedo", "shrub", (1.5, 1.2), (5, 4), 0.07),

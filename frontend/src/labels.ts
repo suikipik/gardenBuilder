@@ -3,6 +3,8 @@ import type {
   PlantKind,
   RenderStatus,
   SimulationParameters,
+  ThicketSpecies,
+  Zone,
   ZoneType,
 } from "./api";
 
@@ -18,6 +20,26 @@ export const ZONE_LABELS: Record<ZoneType, string> = {
 };
 
 export const ZONE_TYPES = Object.keys(ZONE_LABELS) as ZoneType[];
+
+/** Au pluriel : une zone, pas un pied. `height_m` : hauteur courante, celle du catalogue. */
+export const THICKETS: Record<ThicketSpecies, { label: string; height_m: number }> = {
+  "rubus-fruticosus": { label: "Ronces", height_m: 1.2 },
+  "juncus-effusus": { label: "Joncs", height_m: 0.8 },
+  "pteridium-aquilinum": { label: "Fougères", height_m: 1.2 },
+  "cytisus-scoparius": { label: "Genêts", height_m: 1.8 },
+  "ulex-europaeus": { label: "Ajoncs", height_m: 1.5 },
+};
+
+export const THICKET_SPECIES = Object.keys(THICKETS) as ThicketSpecies[];
+
+type ZoneKind = Pick<Zone, "type" | "species_id">;
+
+export const zoneLabel = ({ type, species_id }: ZoneKind) =>
+  species_id ? THICKETS[species_id].label : ZONE_LABELS[type];
+
+/** Classes CSS qui donnent sa couleur à une zone. */
+export const zoneClass = ({ type, species_id }: ZoneKind) =>
+  species_id ? `${type} ${species_id}` : type;
 
 export const KIND_LABELS: Record<PlantKind, string> = {
   tree: "Arbres",

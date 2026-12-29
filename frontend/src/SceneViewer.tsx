@@ -700,8 +700,8 @@ export default function SceneViewer({ render }: { render: Render }) {
       <Help>
         Glissez pour tourner, molette pour zoomer, clic droit pour déplacer. Les plantes
         détaillées ont l'aspect indicatif de leur espèce, les autres volumes sont schématiques ; positions,
-        hauteurs, couronnes et soleil sont ceux de la simulation. L'herbe et les arbres des zones
-        « Boisement » sont un décor : la simulation les ignore. « Se promener » place vos yeux à
+        hauteurs, couronnes et soleil sont ceux de la simulation. L'herbe, les arbres des
+        boisements et la végétation des broussailles sont un décor : la simulation les ignore. « Se promener » place vos yeux à
         1,60 m du sol, en plein écran.
       </Help>
     </>

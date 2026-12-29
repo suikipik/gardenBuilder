@@ -9,7 +9,7 @@ import {
 } from "./api";
 import { Drawing } from "./Drawing";
 import { metersPerPixel, type Point, toMeters, toPixels } from "./geometry";
-import { formatNumber } from "./labels";
+import { formatNumber, zoneClass } from "./labels";
 import { PhotoCanvas } from "./PhotoCanvas";
 import { parseGps } from "./terrain";
 import { useStored } from "./useStored";
@@ -195,10 +195,10 @@ export function GeoreferencePanel({
                   points: pixels(parcel.boundary),
                   closed: true,
                 },
-                ...parcel.zones.map(({ id, type, polygon }) => ({
-                  id,
-                  className: `zone ${type}`,
-                  points: pixels(polygon),
+                ...parcel.zones.map((zone) => ({
+                  id: zone.id,
+                  className: `zone ${zoneClass(zone)}`,
+                  points: pixels(zone.polygon),
                   closed: true,
                 })),
                 ...parcel.watercourses.map(({ id, path, width_m }) => ({

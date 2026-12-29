@@ -10,6 +10,14 @@ export type ZoneType =
   | "path"
   | "woodland";
 
+/** Espèce dominante d'une zone de broussailles. */
+export type ThicketSpecies =
+  | "rubus-fruticosus"
+  | "juncus-effusus"
+  | "pteridium-aquilinum"
+  | "cytisus-scoparius"
+  | "ulex-europaeus";
+
 export type PlantKind = "tree" | "shrub" | "groundcover";
 
 export interface Species {
@@ -55,6 +63,9 @@ export interface Zone {
   polygon: Point[];
   /** Pour une mare seulement. */
   water_drop_m?: number | null;
+  /** Pour des broussailles seulement. Sans hauteur, la 3D prend une valeur courante. */
+  species_id?: ThicketSpecies | null;
+  height_m?: number | null;
 }
 
 /** Relief : grille de hauteurs, ligne par ligne de bas en haut du plan. */

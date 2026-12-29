@@ -176,6 +176,8 @@ FOLIAGE: dict[str, Leaf | Needles | Blossoms | Catkins | Fruits | Litter] = {
     "broom_stems.png": Needles(
         (94, 130, 56), 0.024, 0.42, 9, stem=(78, 112, 46), reach=0.9, taper=1
     ),
+    # Épines longues et serrées, sur des rameaux courts.
+    "gorse_stems.png": Needles((78, 108, 58), 0.07, 0.75, 9, stem=(92, 112, 58), reach=0.36),
     "bramble_leaves.png": Leaf(
         (84, 118, 50), 0.32, 0.33, 0.42, count=5, teeth=11, fingers=5, fan=0.95, stem=(122, 74, 58)
     ),
@@ -190,6 +192,7 @@ FOLIAGE: dict[str, Leaf | Needles | Blossoms | Catkins | Fruits | Litter] = {
     ),
     "azalea_flowers.png": Blossoms((226, 98, 148), 8, 0.12, heart=(184, 52, 104)),
     "broom_flowers.png": Blossoms((240, 196, 28), 16, 0.06, petals=3, heart=(222, 160, 20)),
+    "gorse_flowers.png": Blossoms((244, 200, 36), 20, 0.055, petals=3, heart=(226, 166, 24)),
     "elder_flowers.png": Blossoms((246, 240, 214), 130, 0.028, heart=(226, 208, 130)),
     "dogwood_flowers.png": Blossoms((246, 243, 226), 60, 0.042, petals=4),
     "bramble_flowers.png": Blossoms((244, 224, 232), 6, 0.11, heart=(196, 186, 110)),

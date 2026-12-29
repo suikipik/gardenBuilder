@@ -1,7 +1,7 @@
 import { type ReactNode, useId, useMemo, useState } from "react";
 import type { Parcel, Plant, PlantKind } from "./api";
 import { area, centroid, gridStep, pathLength, type Point } from "./geometry";
-import { formatNumber, KIND_LABEL, letter, ZONE_LABELS } from "./labels";
+import { formatNumber, KIND_LABEL, letter, zoneClass, zoneLabel } from "./labels";
 import { contours, contourStep } from "./terrain";
 
 const ticks = (from: number, to: number, step: number) =>
@@ -145,8 +145,8 @@ export function PlanView({
             </g>
           )}
           {parcel.zones.map((zone) => (
-            <polygon key={zone.id} className={`zone ${zone.type}`} points={path(zone.polygon)}>
-              <title>{ZONE_LABELS[zone.type]}</title>
+            <polygon key={zone.id} className={`zone ${zoneClass(zone)}`} points={path(zone.polygon)}>
+              <title>{zoneLabel(zone)}</title>
             </polygon>
           ))}
           {parcel.watercourses.map((watercourse) => (
@@ -186,6 +186,11 @@ export function PlanView({
               textAnchor="middle"
             >
               {letter(index)}
+              {zone.species_id && (
+                <tspan x={clampX(x)} dy={unit * 2.8} fontSize={unit * 2.4}>
+                  {zoneLabel(zone)}
+                </tspan>
+              )}
             </text>
           );
         })}
@@ -273,8 +278,9 @@ export function PlanView({
             <li className="shadow">Ombre indicative</li>
           )}
           {parcel.zones.map((zone, index) => (
-            <li key={zone.id} className={zone.type}>
-              {letter(index)}. {ZONE_LABELS[zone.type]} : {formatNumber(area(zone.polygon))} m²
+            <li key={zone.id} className={zoneClass(zone)}>
+              {letter(index)}. {zoneLabel(zone)} : {formatNumber(area(zone.polygon))} m²
+              {zone.height_m && `, ${formatNumber(zone.height_m)} m de haut`}
             </li>
           ))}
           {parcel.watercourses.map((watercourse, index) => (

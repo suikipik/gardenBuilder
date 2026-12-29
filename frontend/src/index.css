@@ -12,6 +12,11 @@
   --pond: #2f6fd0;
   --meadow: #b9b04a;
   --scrub: #8a6a4a;
+  --rubus-fruticosus: #7d3f63;
+  --juncus-effusus: #4fa08c;
+  --pteridium-aquilinum: #a5672a;
+  --cytisus-scoparius: #d9b400;
+  --ulex-europaeus: #e07b1f;
   --path: #b7b7a8;
   --woodland: #2f5d3a;
   --stream: #3fa7e0;
@@ -360,6 +365,32 @@ polyline.trace {
   stroke: var(--scrub);
 }
 
+/* Broussailles dont l'espèce est connue. */
+.zone.rubus-fruticosus {
+  fill: var(--rubus-fruticosus);
+  stroke: var(--rubus-fruticosus);
+}
+
+.zone.juncus-effusus {
+  fill: var(--juncus-effusus);
+  stroke: var(--juncus-effusus);
+}
+
+.zone.pteridium-aquilinum {
+  fill: var(--pteridium-aquilinum);
+  stroke: var(--pteridium-aquilinum);
+}
+
+.zone.cytisus-scoparius {
+  fill: var(--cytisus-scoparius);
+  stroke: var(--cytisus-scoparius);
+}
+
+.zone.ulex-europaeus {
+  fill: var(--ulex-europaeus);
+  stroke: var(--ulex-europaeus);
+}
+
 .zone.path {
   fill: var(--path);
   stroke: var(--path);
@@ -568,6 +599,26 @@ polyline.trace {
 
 .legend .scrub {
   border-color: var(--scrub);
+}
+
+.legend .rubus-fruticosus {
+  border-color: var(--rubus-fruticosus);
+}
+
+.legend .juncus-effusus {
+  border-color: var(--juncus-effusus);
+}
+
+.legend .pteridium-aquilinum {
+  border-color: var(--pteridium-aquilinum);
+}
+
+.legend .cytisus-scoparius {
+  border-color: var(--cytisus-scoparius);
+}
+
+.legend .ulex-europaeus {
+  border-color: var(--ulex-europaeus);
 }
 
 .legend .path {

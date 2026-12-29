@@ -94,6 +94,8 @@ BLOOMING: dict[str, Blooming] = {
     "lilac_flowers": Blooming((3.6, 4.1), (4.6, 5.0)),
     "azalea_flowers": Blooming((3.2, 3.9), (4.5, 5.0)),
     "broom_flowers": Blooming((4.0, 4.6), (5.4, 6.0)),
+    # Quelques fleurs toute l'année ; seul le plus fort de la floraison est représenté.
+    "gorse_flowers": Blooming((1.5, 2.8), (4.4, 5.4)),
     "elder_flowers": Blooming((4.6, 5.0), (5.6, 6.0)),
     "dogwood_flowers": Blooming((4.6, 5.0), (5.6, 6.0)),
     "bramble_flowers": Blooming((5.0, 5.6), (6.5, 7.0)),

@@ -22,7 +22,7 @@ from shapely.geometry.polygon import orient
 from app.assets import ASSETS, Material, Vertex, revolve
 from app.foliage import FOLIAGE, foliage_png
 from app.ground import Ground, Surface
-from app.grove import Stand, plant_groves
+from app.grove import Stand, plant_groves, plant_thickets
 from app.growth import Mesh, Youth
 from app.litter import Carpet, Site, fruit_carpet, leaf_carpet, petal_carpet
 from app.models import Parcel, PlantGrowth, RenderPlant, RenderSpec
@@ -37,7 +37,7 @@ from app.sprouting import (
     yearly_progress,
 )
 
-GENERATOR_VERSION = "0.11.0"
+GENERATOR_VERSION = "0.12.0"
 
 # Teintes moyennes des sols en herbe ; le viewer y ajoute les brins et les saisons.
 GROUND_COLOR = "#8ba35f"
@@ -634,15 +634,16 @@ def _add_plant(
     glb.animate("scale", scales, EVERGREEN_GROWTH)
 
 
-def _add_groves(glb: _Glb, spec: RenderSpec, ground: Ground | None, dry: BaseGeometry) -> None:
-    """Décor des zones boisées. Sans `plant_id` : ces arbres ne sont pas dans l'inventaire."""
+def _add_decor(glb: _Glb, spec: RenderSpec, ground: Ground | None, dry: BaseGeometry) -> None:
+    """Bosquets et broussailles. Sans `plant_id` : ils ne sont pas dans l'inventaire."""
 
     def height(x: float, y: float) -> float:
         return ground.height(x, y) if ground else 0
 
-    for copies in plant_groves(spec.parcel, spec.plants, dry, height):
-        mesh = glb.add_textured_mesh(copies.name, copies.meshes)
-        glb.add_instances(copies.name, mesh, copies.stands, extras={"decor": "woodland"})
+    for decor, plant in (("woodland", plant_groves), ("scrub", plant_thickets)):
+        for copies in plant(spec.parcel, spec.plants, dry, height):
+            mesh = glb.add_textured_mesh(copies.name, copies.meshes)
+            glb.add_instances(copies.name, mesh, copies.stands, extras={"decor": decor})
 
 
 def build_scene(spec: RenderSpec) -> bytes:
@@ -655,5 +656,5 @@ def build_scene(spec: RenderSpec) -> bytes:
     growths = spec.growth or (None,) * len(spec.plants)
     for plant, growth, budget in zip(spec.plants, growths, budgets(spec.plants), strict=True):
         _add_plant(glb, plant, growth, ground, dry, shared, budget)
-    _add_groves(glb, spec, ground, dry)
+    _add_decor(glb, spec, ground, dry)
     return glb.to_bytes()

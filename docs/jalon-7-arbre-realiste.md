@@ -21,6 +21,7 @@ La saison représentée est la fin du printemps, quand le genêt fleurit et que 
 |---|---|
 | Chêne, châtaignier, noyer, cerisier, prunier, mirabellier, pêcher, poirier, figuier, ginkgo, arbre à caramel | Modèle du bouleau, réglé par espèce dans `species_models.py` |
 | Noisetier, sureau, lilas, arbousier, cornouiller, amélanchier, viorne, azalée, saule des vanniers | Modèle d'arbuste, réglé par espèce dans `species_models.py` |
+| Ajonc d'Europe | Modèle du genêt, plus trapu et épineux, réglé dans `species_models.py` |
 | Épicéa de Sitka, cèdre du Japon | `conifers.py` |
 | Bambou géant | `bamboo.py` |
 

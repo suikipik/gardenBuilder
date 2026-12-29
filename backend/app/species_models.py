@@ -267,6 +267,20 @@ _SHRUB = GREY_WILLOW._replace(card=CARD, sprig_spacing_m=0.09, sprig_rise=0.25)
 
 SHRUB_MODELS: dict[str, ShrubModel] = {
     "cytisus-scoparius": BROOM,
+    # Le genêt, en plus trapu et plus serré ; des épines au lieu de longues tiges souples.
+    "ulex-europaeus": BROOM._replace(
+        foliage=_foliage("gorse_stems", 0.85),
+        card=CARD,
+        stem_count=16,
+        stem_angles_deg=(4, 58),
+        max_width_ratio=1.4,
+        branch_spacing_m=0.15,
+        bare_ratio=0.12,
+        sprig_length_m=0.3,
+        sprig_rise=0.7,
+        stem_tint=(0.2, 0.15, 0.09),
+        twig_tint=(0.11, 0.15, 0.05),
+    ),
     "salix-cinerea": GREY_WILLOW,
     # Longues tiges droites qui s'évasent depuis la souche.
     "corylus-avellana": _SHRUB._replace(

@@ -50,17 +50,33 @@ WaterDrop = Annotated[float, Field(ge=0, le=10)]
 DEFAULT_POND_DROP_M = 0.5
 DEFAULT_STREAM_DROP_M = 0.3
 
+# Espèces qui forment des taches plutôt que des pieds isolés. Identifiants du catalogue.
+ThicketSpecies = Literal[
+    "rubus-fruticosus",
+    "juncus-effusus",
+    "pteridium-aquilinum",
+    "cytisus-scoparius",
+    "ulex-europaeus",
+]
+
 
 class Zone(BaseModel):
     id: ObjectId
     type: Literal["terrace", "bed", "lawn", "pond", "meadow", "scrub", "path", "woodland"]
     polygon: PolygonM
     water_drop_m: WaterDrop | None = None
+    # Espèce dominante des broussailles. Sans hauteur saisie, la 3D prend celle du catalogue.
+    species_id: ThicketSpecies | None = None
+    height_m: Annotated[float, Field(ge=0.2, le=5)] | None = None
 
     @model_validator(mode="after")
-    def _check_water(self) -> "Zone":
+    def _check_type(self) -> "Zone":
         if self.water_drop_m is not None and self.type != "pond":
             raise ValueError("Seule une mare a une hauteur d'eau.")
+        if self.species_id is not None and self.type != "scrub":
+            raise ValueError("Seules des broussailles ont une espèce dominante.")
+        if self.height_m is not None and self.species_id is None:
+            raise ValueError("Indiquez l'espèce des broussailles avant leur hauteur.")
         return self
 
 

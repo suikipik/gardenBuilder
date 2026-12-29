@@ -25,18 +25,20 @@ import {
 } from "./geometry";
 import { GeoreferencePanel } from "./GeoreferencePanel";
 import { within } from "./InventoryEditor";
-import { formatNumber, letter, ZONE_LABELS } from "./labels";
+import { formatNumber, letter, zoneLabel } from "./labels";
 import { PlanView } from "./PlanView";
 import { StreamPreview, svgPoints } from "./StreamPreview";
+import { type Thicket, ThicketFields, thicketFields, thicketHeightIssue } from "./ThicketFields";
 import { usePosition } from "./usePosition";
 import { useStored } from "./useStored";
 
-type TraceKind = "pond" | "bed" | "woodland" | "stream" | "tree";
+type TraceKind = "pond" | "bed" | "woodland" | "scrub" | "stream" | "tree";
 
 const KINDS: { kind: TraceKind; label: string }[] = [
   { kind: "pond", label: "Mare" },
   { kind: "bed", label: "Massif" },
   { kind: "woodland", label: "Bosquet" },
+  { kind: "scrub", label: "Végétation" },
   { kind: "stream", label: "Ruisseau" },
   { kind: "tree", label: "Arbre" },
 ];
@@ -51,8 +53,11 @@ interface Trace {
   walk?: "downstream" | "upstream";
   bank?: "right" | "left";
   width?: string;
+  /** Pour une zone de végétation : espèce dominante et hauteur saisie. */
+  thicket?: Thicket;
 }
 
+const thicketOf = ({ thicket }: Trace): Thicket => thicket ?? { species: "", height: "" };
 const widthOf = ({ width = "1" }: Trace) => width;
 
 /** Milieu du ruisseau, de l'amont vers l'aval ; vide tant qu'il manque un choix ou un point. */
@@ -128,8 +133,8 @@ function addZone(zone: Zone, replacedId?: string): Change {
     const id = replacedId ?? zone.id;
     const old = zones.find((each) => each.id === id);
     if (replacedId && !old) throw new Error("La zone à remplacer n'existe plus.");
-    // Une zone remplacée garde ses autres réglages, comme la hauteur d'eau.
-    const next = old ? { ...old, polygon: zone.polygon } : zone;
+    // Une zone remplacée garde les réglages absents du tracé, comme la hauteur d'eau.
+    const next = old ? { ...old, ...zone, id } : zone;
     return saveParcel(project, {
       zones: old ? zones.map((each) => (each.id === id ? next : each)) : [...zones, next],
     });
@@ -257,11 +262,11 @@ function AddForm({ garden, trace, positions, stream, busy, onAdd }: AddFormProps
           size: `${formatNumber(pathLength(path))} m de long`,
         }))
       : zones
-          .map(({ id, type, polygon }, index) => ({
-            id,
-            type,
-            mark: letter(index),
-            size: `${formatNumber(area(polygon))} m²`,
+          .map((zone, index) => ({
+            id: zone.id,
+            type: zone.type,
+            mark: zone.species_id ? `${letter(index)}. ${zoneLabel(zone)}` : letter(index),
+            size: `${formatNumber(area(zone.polygon))} m²`,
           }))
           .filter(({ type }) => type === kind);
   const crossed = kind !== "tree" && kind !== "stream" && selfIntersects(positions);
@@ -277,6 +282,11 @@ function AddForm({ garden, trace, positions, stream, busy, onAdd }: AddFormProps
     else if (!within(widthOf(trace), 100)) issue = "Indiquez une largeur entre 0 et 100 m.";
     else if (!stream.length) issue = "Les points sont confondus : prenez-en un plus loin.";
   } else if (positions.length < 3) issue = "Il faut au moins 3 points.";
+  else if (kind === "scrub") {
+    issue = thicketOf(trace).species
+      ? thicketHeightIssue(thicketOf(trace))
+      : "Choisissez l'espèce dominante.";
+  }
   if (!issue && !crossed && sameKind.length > 0 && !target) {
     issue = "Choisissez : remplacer ou créer.";
   }
@@ -291,7 +301,9 @@ function AddForm({ garden, trace, positions, stream, busy, onAdd }: AddFormProps
       const width = Number(widthOf(trace));
       onAdd(addStream({ id: `stream-${trace.id}`, path: stream, width_m: width }, replacedId));
     } else {
-      onAdd(addZone({ id: `zone-${trace.id}`, type: kind, polygon: positions }, replacedId));
+      const thicket = kind === "scrub" ? thicketFields(thicketOf(trace)) : {};
+      const zone = { id: `zone-${trace.id}`, type: kind, polygon: positions, ...thicket };
+      onAdd(addZone(zone, replacedId));
     }
   }
 
@@ -363,7 +375,7 @@ function AddForm({ garden, trace, positions, stream, busy, onAdd }: AddFormProps
           )}
           {sameKind.length > 0 && (
             <label>
-              {kind === "stream" ? "Ruisseau" : ZONE_LABELS[kind]} déjà sur le plan
+              {labelOf(kind)} déjà sur le plan
               <select value={target} onChange={(event) => setTarget(event.target.value)}>
                 <option value="" disabled>
                   Choisir…
@@ -395,7 +407,7 @@ function AddForm({ garden, trace, positions, stream, busy, onAdd }: AddFormProps
   );
 }
 
-/** Au GPS : tour d'une mare, d'un massif ou d'un bosquet, rive d'un ruisseau, position d'un arbre. */
+/** Au GPS : tour d'une zone, rive d'un ruisseau, position d'un arbre. */
 export function TracePage({ projectId }: { projectId: string }) {
   /** Le premier est en cours ; les suivants ont été mis de côté. */
   const [traces, setTraces] = useStored<Trace[]>(`garden-traces|${projectId}`, () => [
@@ -582,6 +594,14 @@ export function TracePage({ projectId }: { projectId: string }) {
       </p>
       {trace.kind === "stream" && (
         <StreamFields trace={trace} busy={busy} onChange={changeTrace} />
+      )}
+      {trace.kind === "scrub" && (
+        <ThicketFields
+          thicket={thicketOf(trace)}
+          empty="Choisir…"
+          disabled={busy}
+          onChange={(change) => changeTrace({ thicket: { ...thicketOf(trace), ...change } })}
+        />
       )}
       <button type="button" className="primary submit" disabled={busy} onClick={takePoint}>
         {measuring

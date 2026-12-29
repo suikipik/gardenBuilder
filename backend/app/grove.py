@@ -1,7 +1,7 @@
-"""Bosquets décoratifs des zones boisées. Fonctions pures et déterministes.
+"""Décor des zones : bosquets des boisements, touffes des broussailles. Fonctions pures.
 
-Ces arbres ne sont pas dans l'inventaire : ils ne poussent pas et la simulation les ignore. Quelques
-modèles par espèce sont répétés, tournés et mis à l'échelle : la scène reste légère.
+Ces plantes ne sont pas dans l'inventaire : elles ne poussent pas et la simulation les ignore.
+Quelques modèles par espèce sont répétés, tournés et mis à l'échelle : la scène reste légère.
 Changer une valeur impose d'incrémenter `GENERATOR_VERSION`.
 """
 
@@ -15,9 +15,10 @@ from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 
 from app.assets import Vertex
+from app.catalog import SPECIES
 from app.growth import GOLDEN_RATIO, Mesh
-from app.models import Parcel, RenderPlant
-from app.plants import DETAILED, asset_key
+from app.models import Parcel, RenderPlant, Zone
+from app.plants import DETAILED, TREES, asset_key
 
 
 class Kind(NamedTuple):
@@ -49,6 +50,34 @@ EDGE_M = 0.5
 # Triangles visés pour tous les bosquets, copies comprises, puis limites pour un arbre.
 BUDGET = 400_000
 TREE_BUDGET = (4_000, 12_000)
+
+
+class Patch(NamedTuple):
+    """Touffe répétée dans une zone de broussailles."""
+
+    # Largeur, en part de la hauteur.
+    width_ratio: float
+    # Écart entre deux touffes, en part de leur largeur : elles se recouvrent.
+    spacing_ratio: float
+    # Triangles visés. Les couverts n'ont de pieds que loin du bord : ils en comptent bien moins.
+    budget: int
+
+
+PATCHES: dict[str, Patch] = {
+    "rubus-fruticosus": Patch(3, 0.4, 20_000),
+    "juncus-effusus": Patch(3, 0.7, 4_500),
+    "pteridium-aquilinum": Patch(3, 0.55, 5_000),
+    "cytisus-scoparius": Patch(1.25, 0.65, 3_500),
+    "ulex-europaeus": Patch(1.4, 0.65, 3_500),
+}
+PATCH_WIDTH_M = (0.6, 5)
+# Largeur d'une touffe au plus, en part du rayon du plus grand cercle qui tient dans la zone.
+PATCH_FIT = 2.6
+# Distance entre le centre d'une touffe et le bord de la zone, en part de sa largeur.
+PATCH_INSET = 0.3
+# Au-delà, toutes zones confondues, les touffes sont plus larges et plus espacées.
+MAX_PATCHES = 160
+PATCH_MODELS = 2
 
 
 class Stand(NamedTuple):
@@ -93,6 +122,12 @@ def _kind_at(rank: int) -> Kind:
     return KINDS[-1]
 
 
+def _visible(parcel: Parcel, index: int, dry: BaseGeometry) -> BaseGeometry:
+    """Partie d'une zone hors de l'eau et des zones dessinées ensuite, qui passent par-dessus."""
+    above = shapely.union_all([Polygon(other.polygon) for other in parcel.zones[index + 1 :]])
+    return Polygon(parcel.zones[index].polygon).intersection(dry).difference(above)
+
+
 def plant_groves(
     parcel: Parcel,
     plants: Sequence[RenderPlant],
@@ -104,9 +139,8 @@ def plant_groves(
     for index, zone in enumerate(parcel.zones):
         if zone.type != "woodland":
             continue
-        # Une zone dessinée ensuite passe par-dessus : un chemin traverse le bosquet.
-        above = shapely.union_all([Polygon(other.polygon) for other in parcel.zones[index + 1 :]])
-        land = Polygon(zone.polygon).intersection(dry).difference(above).buffer(-EDGE_M)
+        # Un chemin dessiné ensuite traverse le bosquet.
+        land = _visible(parcel, index, dry).buffer(-EDGE_M)
         if not land.is_empty:
             lands[zone.id] = land
     if not lands:
@@ -136,4 +170,63 @@ def plant_groves(
         key = asset_key(kind.species_id)
         meshes = DETAILED[key](f"grove/{key}/{model}", *kind.sizes[model], budget)
         result.append(Copies(f"grove-{kind.species_id}", meshes, copies))
+    return result
+
+
+def _patch_size(zone: Zone, land: BaseGeometry) -> tuple[float, float]:
+    """Hauteur et largeur d'une touffe, plus étroite dans une bande étroite."""
+    height = zone.height_m or SPECIES[zone.species_id].default_height_m
+    room = PATCH_FIT * shapely.maximum_inscribed_circle(land).length
+    low, high = PATCH_WIDTH_M
+    width = min(high, room, PATCHES[zone.species_id].width_ratio * height)
+    return height, max(low, width)
+
+
+def plant_thickets(
+    parcel: Parcel,
+    plants: Sequence[RenderPlant],
+    dry: BaseGeometry,
+    height: Callable[[float, float], float],
+) -> list[Copies]:
+    """Touffes des broussailles dont l'espèce est connue. Mêmes paramètres que `plant_groves`."""
+    lands = []
+    wanted = 0.0
+    for index, zone in enumerate(parcel.zones):
+        if zone.type != "scrub" or not zone.species_id:
+            continue
+        # Sans épaisseur, la découpe peut laisser des lignes et des points : `buffer` les retire.
+        land = _visible(parcel, index, dry).buffer(0)
+        if land.area > 0.1:
+            tall, width = _patch_size(zone, land)
+            lands.append((zone, land, tall, width))
+            wanted += land.area / (PATCHES[zone.species_id].spacing_ratio * width) ** 2
+    spread = max(1, sqrt(wanted / MAX_PATCHES))
+
+    # Les zones de même espèce et de mêmes dimensions partagent leurs modèles.
+    stands: dict[tuple[str, float, float, int], list[Stand]] = {}
+    for zone, land, tall, wanted_width in lands:
+        width = wanted_width * spread
+        # Les touffes s'arrêtent près du contour, sauf si la place manque.
+        inner = land.buffer(-PATCH_INSET * width)
+        spacing = PATCHES[zone.species_id].spacing_ratio * width
+        places = _places(zone.id, land if inner.is_empty else inner, spacing)
+        rng = Random(zone.id)
+        for x, y in places:
+            model = rng.randrange(PATCH_MODELS)
+            stand = Stand((x, height(x, y), -y), rng.uniform(0, 2 * pi), rng.uniform(*SCALES))
+            # Sous un arbre, seul le tronc est dégagé ; les autres plantes gardent leur place.
+            if any(
+                dist((x, y), p.position_m)
+                < (0.3 * width if p.asset_key in TREES else p.crown_diameter_m / 2 + width / 4)
+                for p in plants
+            ):
+                continue
+            stands.setdefault((zone.species_id, tall, width, model), []).append(stand)
+
+    result = []
+    for (species_id, tall, width, model), copies in sorted(stands.items()):
+        key = asset_key(species_id)
+        budget = PATCHES[species_id].budget
+        meshes = DETAILED[key](f"thicket/{key}/{model}", tall, width, budget)
+        result.append(Copies(f"thicket-{species_id}", meshes, copies))
     return result
