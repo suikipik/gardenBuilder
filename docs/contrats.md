@@ -40,6 +40,7 @@ Les modèles de référence sont dans `backend/app/models.py`. Schéma complet d
 - Quand la calibration change, l'API garde chaque repère sur le même pixel de la photo.
 - `POST …/georeference/locate` convertit des `points` (latitude, longitude) en mètres sur le plan, sans rien enregistrer.
 - La page « Contours et repères » garde ses points GPS dans le navigateur du téléphone. « Ajouter au plan » passe par les enregistrements habituels du plan ou de l'inventaire, en mètres. Pour un ruisseau, les points suivent une rive ; le tracé enregistré est le milieu de l'eau, décalé d'une demi-largeur et orienté de l'amont vers l'aval.
+- « Placer sur la carte », dans la même page, ne demande ni GPS ni calage. Le tracé en cours est gardé dans le navigateur, en pixels de la photo, à part des points GPS ; il est converti en mètres à l'ajout. Un ruisseau y est tracé directement en son milieu, de l'amont vers l'aval.
 
 ## Inventaire (`schema_version` 1.0)
 

@@ -270,6 +270,7 @@ svg circle {
 }
 
 .photo-canvas .boundary,
+.map-canvas .boundary,
 .loupe .boundary {
   stroke: #fff;
 }
@@ -1031,4 +1032,111 @@ td.replaced {
   max-width: 100%;
   margin: 0;
   overflow-x: auto;
+}
+
+/* Tracé à la main : la carte remplit la fenêtre, les commandes sont posées dessus. */
+.sketch-map {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  overflow: hidden;
+  background: #222;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.map-canvas,
+.map-canvas > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.map-canvas > svg {
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.map-canvas > img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+}
+
+/* Entre les boutons, le doigt atteint la carte. */
+.sketch-tools,
+.sketch-hints {
+  position: absolute;
+  inset-inline: 0.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.sketch-tools {
+  top: 0.5rem;
+}
+
+.sketch-tools > * {
+  min-height: 2.75rem;
+  pointer-events: auto;
+}
+
+.sketch-tools > :last-child {
+  margin-left: auto;
+}
+
+.sketch-hints {
+  bottom: 0.5rem;
+}
+
+.sketch-hints p {
+  margin: 0;
+  padding: 0.25rem 0.6rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, Canvas 85%, transparent);
+}
+
+.sketch-hints .turn {
+  display: none;
+}
+
+@media (orientation: portrait) and (any-pointer: coarse) {
+  .sketch-hints .turn {
+    display: block;
+  }
+}
+
+.sketch-panel {
+  position: absolute;
+  inset: 0 0 0 auto;
+  box-sizing: border-box;
+  width: min(22rem, 55%);
+  padding: 0.75rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: Canvas;
+}
+
+.sketch-panel h2 {
+  margin-block: 0.5rem;
+  font-size: 1.15rem;
+}
+
+.sketch-panel :is(select, input) {
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+@media (orientation: portrait) {
+  .sketch-panel {
+    inset: auto 0 0;
+    width: auto;
+    max-height: 60%;
+  }
 }

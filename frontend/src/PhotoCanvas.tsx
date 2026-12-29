@@ -34,7 +34,7 @@ interface Props {
 const MAX_ZOOM = 16;
 const ZOOM_STEP = 1.5;
 /** Croix entourée, de rayon 1 : le point visé est à l'intersection. */
-const TARGET = "M-1 0A1 1 0 1 1 1 0A1 1 0 1 1 -1 0ZM-1 0H1M0 -1V1";
+export const TARGET = "M-1 0A1 1 0 1 1 1 0A1 1 0 1 1 -1 0ZM-1 0H1M0 -1V1";
 /** Déplacement (px écran) à partir duquel un clic devient un glisser de la photo. */
 const PAN_THRESHOLD = 4;
 

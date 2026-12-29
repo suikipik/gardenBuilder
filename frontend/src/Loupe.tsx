@@ -33,7 +33,9 @@ export function Loupe({ photo, src, hover, children }: Props) {
   const [x, y] = hover.client;
   const [px, py] = hover.point;
   const left = x + GAP + SIZE > window.innerWidth ? x - GAP - SIZE : x + GAP;
-  const top = y - GAP - SIZE < 0 ? y + GAP : y - GAP - SIZE;
+  // Sur un téléphone en paysage, la loupe ne tient pas toujours au-dessus ni au-dessous.
+  const top =
+    y - GAP - SIZE < 0 ? Math.min(y + GAP, window.innerHeight - SIZE) : y - GAP - SIZE;
   const extent = SIZE / scale;
 
   return (

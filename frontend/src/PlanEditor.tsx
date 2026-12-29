@@ -352,7 +352,7 @@ export function PlanEditor({ project, onSaved }: Props) {
       {project.plan && <PlanView parcel={project.plan.parcel} wide />}
       {project.plan && (
         <p>
-          <a href={`#/trace/${project.id}`}>Contours et repères au GPS</a>
+          <a href={`#/trace/${project.id}`}>Contours et repères, au GPS ou sur la carte</a>
         </p>
       )}
       {/* Verrouillé pendant l'enregistrement pour ne perdre aucune modification. */}

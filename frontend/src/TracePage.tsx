@@ -8,6 +8,7 @@ import {
   locatePoints,
   type ObservationPosition,
   type ParcelInput,
+  photoUrl,
   type Project,
   saveInventory,
   savePlan,
@@ -16,16 +17,22 @@ import {
   type Zone,
 } from "./api";
 import { measurePosition, toPosition } from "./capture";
+import { Drawing } from "./Drawing";
 import {
   area,
+  centroid,
+  metersPerPixel,
   offsetPath,
   pathLength,
   type Point,
   selfIntersects,
+  toMeters,
+  toPixels,
 } from "./geometry";
 import { GeoreferencePanel } from "./GeoreferencePanel";
 import { within } from "./InventoryEditor";
-import { formatNumber, letter, zoneLabel } from "./labels";
+import { formatNumber, letter, zoneClass, zoneLabel } from "./labels";
+import { MapCanvas } from "./MapCanvas";
 import { PlanView } from "./PlanView";
 import { StreamPreview, svgPoints } from "./StreamPreview";
 import { type Thicket, ThicketFields, thicketFields, thicketHeightIssue } from "./ThicketFields";
@@ -44,21 +51,31 @@ const KINDS: { kind: TraceKind; label: string }[] = [
 ];
 const labelOf = (kind: TraceKind) => KINDS.find((each) => each.kind === kind)!.label;
 
-/** Contour, rive ou arbre en cours. Son identifiant devient celui de l'objet ajouté au jardin. */
-interface Trace {
+/** Objet en cours. Son identifiant devient celui de l'objet ajouté au jardin. */
+interface Outline {
   id: string;
   kind: TraceKind;
-  points: ObservationPosition[];
-  /** Pour un ruisseau : sens de la marche, rive suivie en regardant vers l'aval, largeur saisie. */
-  walk?: "downstream" | "upstream";
-  bank?: "right" | "left";
+  /** Pour un ruisseau : largeur saisie. */
   width?: string;
   /** Pour une zone de végétation : espèce dominante et hauteur saisie. */
   thicket?: Thicket;
 }
 
-const thicketOf = ({ thicket }: Trace): Thicket => thicket ?? { species: "", height: "" };
-const widthOf = ({ width = "1" }: Trace) => width;
+/** Contour, rive ou arbre relevé au GPS. */
+interface Trace extends Outline {
+  points: ObservationPosition[];
+  /** Pour un ruisseau : sens de la marche, rive suivie en regardant vers l'aval. */
+  walk?: "downstream" | "upstream";
+  bank?: "right" | "left";
+}
+
+/** Tracé à la main, en pixels de la photo : il y reste en place si l'échelle est corrigée. */
+interface Sketch extends Outline {
+  points: Point[];
+}
+
+const thicketOf = ({ thicket }: Outline): Thicket => thicket ?? { species: "", height: "" };
+const widthOf = ({ width = "1" }: Outline) => width;
 
 /** Milieu du ruisseau, de l'amont vers l'aval ; vide tant qu'il manque un choix ou un point. */
 function streamPath(trace: Trace, positions: Point[]): Point[] {
@@ -70,7 +87,8 @@ function streamPath(trace: Trace, positions: Point[]): Point[] {
   return offsetPath(downstream, bank === "right" ? half : -half);
 }
 
-const newTrace = (kind: TraceKind): Trace => ({ id: crypto.randomUUID(), kind, points: [] });
+/** Tracé vide, au GPS ou à la main. */
+const newTrace = (kind: TraceKind) => ({ id: crypto.randomUUID(), kind, points: [] });
 
 interface Garden {
   project: Project;
@@ -186,6 +204,31 @@ function addTree(
   };
 }
 
+interface WidthFieldProps {
+  trace: Outline;
+  busy: boolean;
+  onChange: (change: { width: string }) => void;
+}
+
+function WidthField({ trace, busy, onChange }: WidthFieldProps) {
+  return (
+    <p>
+      <label>
+        Largeur du ruisseau (m)
+        <input
+          type="number"
+          min="0"
+          max="100"
+          step="any"
+          value={widthOf(trace)}
+          disabled={busy}
+          onChange={(event) => onChange({ width: event.target.value })}
+        />
+      </label>
+    </p>
+  );
+}
+
 interface StreamFieldsProps {
   trace: Trace;
   busy: boolean;
@@ -212,27 +255,16 @@ function StreamFields({ trace, busy, onChange }: StreamFieldsProps) {
       <p className="hint">
         La rive se choisit en regardant vers l'aval, là où va l'eau, même si vous remontez.
       </p>
-      <p>
-        <label>
-          Largeur du ruisseau (m)
-          <input
-            type="number"
-            min="0"
-            max="100"
-            step="any"
-            value={widthOf(trace)}
-            disabled={busy}
-            onChange={(event) => onChange({ width: event.target.value })}
-          />
-        </label>
-      </p>
+      <WidthField trace={trace} busy={busy} onChange={onChange} />
     </>
   );
 }
 
 interface AddFormProps {
   garden: Garden;
-  trace: Trace;
+  trace: Trace | Sketch;
+  /** Un ruisseau tracé à la main suit déjà son milieu : ni sens de marche, ni rive. */
+  sketched?: boolean;
   /** Position de chaque point sur le plan. */
   positions: Point[];
   /** Milieu du ruisseau, s'il est prêt. */
@@ -242,8 +274,17 @@ interface AddFormProps {
 }
 
 /** Derniers choix avant « Ajouter au plan ». */
-function AddForm({ garden, trace, positions, stream, busy, onAdd }: AddFormProps) {
+function AddForm({
+  garden,
+  trace,
+  sketched = false,
+  positions,
+  stream,
+  busy,
+  onAdd,
+}: AddFormProps) {
   const { kind } = trace;
+  const { walk, bank } = trace as Trace;
   const trees = garden.catalog.filter((species) => species.kind === "tree");
   const [species, setSpecies] = useState(
     () => trees.find(({ id }) => id === "tree-unknown") ?? trees[0]!,
@@ -277,8 +318,8 @@ function AddForm({ garden, trace, positions, stream, busy, onAdd }: AddFormProps
     else if (!within(crown, 60)) issue = "Indiquez une couronne entre 0 et 60 m.";
   } else if (kind === "stream") {
     if (positions.length < 2) issue = "Il faut au moins 2 points.";
-    else if (!trace.walk) issue = "Indiquez si vous descendez ou remontez le courant.";
-    else if (!trace.bank) issue = "Indiquez la rive où vous marchez.";
+    else if (!sketched && !walk) issue = "Indiquez si vous descendez ou remontez le courant.";
+    else if (!sketched && !bank) issue = "Indiquez la rive où vous marchez.";
     else if (!within(widthOf(trace), 100)) issue = "Indiquez une largeur entre 0 et 100 m.";
     else if (!stream.length) issue = "Les points sont confondus : prenez-en un plus loin.";
   } else if (positions.length < 3) issue = "Il faut au moins 3 points.";
@@ -407,12 +448,215 @@ function AddForm({ garden, trace, positions, stream, busy, onAdd }: AddFormProps
   );
 }
 
-/** Au GPS : tour d'une zone, rive d'un ruisseau, position d'un arbre. */
+/** Nombre de points à partir duquel un tracé peut être ajouté au plan. */
+const enough = (kind: TraceKind) => (kind === "tree" ? 1 : kind === "stream" ? 2 : 3);
+
+interface SketchMapProps {
+  garden: Garden;
+  sketch: Sketch;
+  busy: boolean;
+  error: string;
+  done: string;
+  onChange: (change: Partial<Sketch>) => void;
+  onAdd: (change: Change) => void;
+  onQuit: () => void;
+}
+
+/** Carte sur tout l'écran : les points se placent au doigt, sans GPS. */
+function SketchMap({
+  garden,
+  sketch,
+  busy,
+  error,
+  done,
+  onChange,
+  onAdd,
+  onQuit,
+}: SketchMapProps) {
+  /** Tracé dont le panneau final est ouvert ; une fois ajouté, le suivant repart de la carte. */
+  const [finishing, setFinishing] = useState("");
+  const { project, catalog } = garden;
+  const { calibration, parcel } = project.plan!;
+  const { kind, points } = sketch;
+  const open = finishing === sketch.id;
+  const stream = kind === "stream";
+
+  const scale = metersPerPixel(calibration);
+  const pixels = (all: Point[]) => all.map((point) => toPixels(point, calibration));
+  const positions = points.map((point) => toMeters(point, calibration));
+  const boundary = pixels(parcel.boundary);
+  const zones = parcel.zones.map((zone) => ({ zone, outline: pixels(zone.polygon) }));
+  const streams = parcel.watercourses.map(({ path, ...rest }) => ({ ...rest, path: pixels(path) }));
+  const width = within(widthOf(sketch), 100) ? Number(widthOf(sketch)) : 1;
+
+  const hint = stream
+    ? "Suivez le milieu du ruisseau, de l'amont vers l'aval."
+    : kind === "tree"
+      ? "Touchez l'emplacement du tronc."
+      : "Touchez la carte pour faire le tour, dans un seul sens.";
+
+  return (
+    <div className="sketch-map">
+      <MapCanvas
+        photo={project.photo!}
+        src={photoUrl(project.id, project.photo!)}
+        frame={boundary}
+        handles={points.map((point, index) => ({
+          id: String(index),
+          point,
+          label:
+            stream && points.length > 1
+              ? { 0: "Amont", [points.length - 1]: "Aval" }[index]
+              : undefined,
+        }))}
+        labels={[
+          ...zones.map(({ zone, outline }, index) => ({
+            id: zone.id,
+            point: centroid(outline),
+            text: zone.species_id ? `${letter(index)}. ${zoneLabel(zone)}` : letter(index),
+          })),
+          ...streams.map(({ id, path }, index) => ({
+            id,
+            point: path[Math.floor(path.length / 2)]!,
+            text: letter(zones.length + index),
+          })),
+        ]}
+        onAdd={(point) => {
+          // Panneau ouvert, un appui à côté ne doit pas ajouter de point ; un arbre n'en a qu'un.
+          if (!open && !busy) onChange({ points: kind === "tree" ? [point] : [...points, point] });
+        }}
+        onMove={(id, point) => {
+          if (!busy) onChange({ points: points.map((old, i) => (String(i) === id ? point : old)) });
+        }}
+      >
+        <Drawing
+          shapes={[
+            { id: "boundary", className: "boundary", points: boundary, closed: true },
+            ...zones.map(({ zone, outline }) => ({
+              id: zone.id,
+              className: `zone ${zoneClass(zone)}`,
+              points: outline,
+              closed: true,
+            })),
+            ...streams.map(({ id, path, width_m }) => ({
+              id,
+              className: "stream",
+              points: path,
+              closed: false,
+              width: width_m / scale,
+            })),
+          ]}
+        />
+        {project.inventory.plants.map(({ id, species_id, position_m, crown_diameter_m }) => {
+          const [x, y] = toPixels(position_m, calibration);
+          const plantKind = catalog.find((each) => each.id === species_id)?.kind ?? "tree";
+          return (
+            <circle
+              key={id}
+              className={`crown ${plantKind}`}
+              cx={x}
+              cy={y}
+              r={crown_diameter_m / 2 / scale}
+            />
+          );
+        })}
+        {stream && points.length > 1 && (
+          <StreamPreview
+            // L'aperçu attend des ordonnées vers le haut.
+            path={points.map(([x, y]) => [x, -y])}
+            width={width / scale}
+            arrow={Math.sqrt(area(boundary)) / 25}
+          />
+        )}
+        {kind !== "tree" && points.length > 1 && (
+          <Drawing shapes={[{ id: "trace", className: "trace", points, closed: !stream }]} />
+        )}
+      </MapCanvas>
+
+      {open ? (
+        <div className="sketch-panel">
+          <button type="button" disabled={busy} onClick={() => setFinishing("")}>
+            ← Revenir à la carte
+          </button>
+          <h2>{labelOf(kind)}</h2>
+          {kind === "scrub" && (
+            <ThicketFields
+              thicket={thicketOf(sketch)}
+              empty="Choisir…"
+              disabled={busy}
+              onChange={(change) => onChange({ thicket: { ...thicketOf(sketch), ...change } })}
+            />
+          )}
+          {stream && <WidthField trace={sketch} busy={busy} onChange={onChange} />}
+          <AddForm
+            garden={garden}
+            trace={sketch}
+            sketched
+            positions={positions}
+            stream={stream ? offsetPath(positions, 0) : []}
+            busy={busy}
+            onAdd={onAdd}
+          />
+          {error && <p role="alert">{error}</p>}
+        </div>
+      ) : (
+        <>
+          <div className="sketch-tools">
+            <select
+              aria-label="Que placez-vous ?"
+              value={kind}
+              onChange={(event) => onChange({ kind: event.target.value as TraceKind })}
+            >
+              {KINDS.map((each) => (
+                <option
+                  key={each.kind}
+                  value={each.kind}
+                  disabled={each.kind === "tree" && points.length > 1}
+                >
+                  {each.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!points.length}
+              onClick={() => onChange({ points: points.slice(0, -1) })}
+            >
+              Annuler le point
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={points.length < enough(kind)}
+              onClick={() => setFinishing(sketch.id)}
+            >
+              Terminer
+            </button>
+            <button type="button" onClick={onQuit}>
+              Quitter
+            </button>
+          </div>
+          <div className="sketch-hints">
+            <p className="turn">Tournez le téléphone pour voir la carte en grand.</p>
+            {done && !points.length && <p role="status">{done}</p>}
+            {points.length < enough(kind) && <p>{hint}</p>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Au GPS, ou à la main sur la carte : tour d'une zone, ruisseau, position d'un arbre. */
 export function TracePage({ projectId }: { projectId: string }) {
   /** Le premier est en cours ; les suivants ont été mis de côté. */
   const [traces, setTraces] = useStored<Trace[]>(`garden-traces|${projectId}`, () => [
     newTrace("pond"),
   ]);
+  const [sketch, setSketch] = useStored<Sketch>(`garden-sketch|${projectId}`, () =>
+    newTrace("pond"),
+  );
+  const [sketching, setSketching] = useState(false);
   const [garden, setGarden] = useState<Garden>();
   const [located, setLocated] = useState<{
     id: string;
@@ -531,7 +775,8 @@ export function TracePage({ projectId }: { projectId: string }) {
 
   const filled = (all: Trace[]) => all.filter((each) => each.points.length > 0);
 
-  const add = (change: Change) =>
+  /** `onAdded` retire du téléphone le tracé ajouté. */
+  const add = (change: Change, kind: TraceKind, onAdded: () => void) =>
     guard(async () => {
       const fresh = await getProject(projectId);
       const { calibration } = garden!.project.plan!;
@@ -541,8 +786,8 @@ export function TracePage({ projectId }: { projectId: string }) {
       }
       const project = await change(fresh);
       setGarden((current) => current && { ...current, project });
-      setTraces(([, ...rest]) => (rest.length ? rest : [newTrace(trace.kind)]));
-      setDone(`${labelOf(trace.kind)} : c'est ajouté au plan.`);
+      onAdded();
+      setDone(`${labelOf(kind)} : c'est ajouté au plan.`);
     });
 
   const plan = garden?.project.plan;
@@ -554,6 +799,29 @@ export function TracePage({ projectId }: { projectId: string }) {
   const nearby = here && plan && isNear(here, plan.parcel.boundary) ? here : undefined;
   const kindOf = (id: string) => garden?.catalog.find((each) => each.id === id)?.kind ?? "tree";
   const last = points.at(-1);
+
+  function openMap() {
+    setError("");
+    setDone("");
+    // Un tracé déjà commencé garde son type ; sinon, la carte reprend celui de la page.
+    setSketch((current) => (current.points.length ? current : { ...current, kind: trace.kind }));
+    setSketching(true);
+  }
+
+  if (sketching && garden && plan) {
+    return (
+      <SketchMap
+        garden={garden}
+        sketch={sketch}
+        busy={busy}
+        error={error}
+        done={done}
+        onChange={(change) => setSketch((current) => ({ ...current, ...change }))}
+        onAdd={(change) => add(change, sketch.kind, () => setSketch(() => newTrace(sketch.kind)))}
+        onQuit={() => setSketching(false)}
+      />
+    );
+  }
 
   return (
     <div className="survey">
@@ -610,6 +878,15 @@ export function TracePage({ projectId }: { projectId: string }) {
             ? "Reprendre le point"
             : "Prendre un point"}
       </button>
+      {plan && (
+        <p>
+          <button type="button" className="submit" disabled={busy} onClick={openMap}>
+            {sketch.points.length > 0
+              ? `Reprendre sur la carte : ${labelOf(sketch.kind)}, ${sketch.points.length} pt`
+              : "Placer sur la carte, sans GPS"}
+          </button>
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {done && <p role="status">{done}</p>}
       {last && (
@@ -703,7 +980,11 @@ export function TracePage({ projectId }: { projectId: string }) {
               positions={positions}
               stream={stream}
               busy={busy}
-              onAdd={add}
+              onAdd={(change) =>
+                add(change, trace.kind, () =>
+                  setTraces(([, ...rest]) => (rest.length ? rest : [newTrace(trace.kind)])),
+                )
+              }
             />
           ) : (
             <p className="hint">Placement sur le plan en attente…</p>
